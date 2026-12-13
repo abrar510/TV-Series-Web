@@ -27,6 +27,7 @@ function AppContent() {
   const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(null);
   const [adminTab, setAdminTab] = useState<string>('dashboard');
   const [editingShowId, setEditingShowId] = useState<string | null>(null);
+  const [showsNotice, setShowsNotice] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
 
   // Load public settings
   useEffect(() => {
@@ -97,13 +98,17 @@ function AppContent() {
           <AdminShows
             onAddNew={() => {
               setEditingShowId(null);
+              setShowsNotice(null);
               setAdminTab('add-show');
             }}
             onEditShow={(id) => {
               setEditingShowId(id);
+              setShowsNotice(null);
               setAdminTab('edit-show');
             }}
             onViewLive={(slug) => navigate(`/tv-show/${slug}`)}
+            notice={showsNotice}
+            onDismissNotice={() => setShowsNotice(null)}
           />
         )}
 
@@ -114,8 +119,9 @@ function AppContent() {
               setEditingShowId(null);
               setAdminTab('shows');
             }}
-            onSaved={(id, slug) => {
+            onSaved={(_id, _slug, notice) => {
               setEditingShowId(null);
+              setShowsNotice(notice || null);
               setAdminTab('shows');
             }}
             onViewLive={(slug) => navigate(`/tv-show/${slug}`)}

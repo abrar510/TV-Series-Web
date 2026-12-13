@@ -2,15 +2,23 @@ import React, { useState, useEffect } from 'react';
 import { TvShow } from '../../types';
 import { adminApi } from '../../services/api';
 import { SmartImage } from '../../components/SmartImage';
-import { PlusCircle, Search, Edit3, Trash2, ExternalLink, Film, AlertTriangle, AlertCircle } from 'lucide-react';
+import { PlusCircle, Search, Edit3, Trash2, ExternalLink, Film, AlertTriangle, AlertCircle, CheckCircle2, X } from 'lucide-react';
 
 interface AdminShowsProps {
   onAddNew: () => void;
   onEditShow: (id: string) => void;
   onViewLive: (slug: string) => void;
+  notice?: { type: 'success' | 'warning'; text: string } | null;
+  onDismissNotice?: () => void;
 }
 
-export const AdminShows: React.FC<AdminShowsProps> = ({ onAddNew, onEditShow, onViewLive }) => {
+export const AdminShows: React.FC<AdminShowsProps> = ({
+  onAddNew,
+  onEditShow,
+  onViewLive,
+  notice,
+  onDismissNotice,
+}) => {
   const [shows, setShows] = useState<TvShow[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -88,6 +96,35 @@ export const AdminShows: React.FC<AdminShowsProps> = ({ onAddNew, onEditShow, on
           <span>Add New Series</span>
         </button>
       </div>
+
+      {notice && (
+        <div
+          className={`p-3.5 rounded-lg border text-xs flex items-center justify-between gap-2.5 ${
+            notice.type === 'success'
+              ? 'bg-emerald-950/60 border-emerald-800 text-emerald-200'
+              : 'bg-amber-950/60 border-amber-800 text-amber-200'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            {notice.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+            )}
+            <span>{notice.text}</span>
+          </div>
+          {onDismissNotice && (
+            <button
+              type="button"
+              onClick={onDismissNotice}
+              className="p-1 opacity-75 hover:opacity-100 cursor-pointer"
+              aria-label="Dismiss notice"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
 
       {error && (
         <div className="p-3.5 rounded-lg bg-rose-950/60 border border-rose-800 text-xs text-rose-200 flex items-center gap-2.5">

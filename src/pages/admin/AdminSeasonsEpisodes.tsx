@@ -179,8 +179,9 @@ export const AdminSeasonsEpisodes: React.FC = () => {
     setModalError(null);
 
     try {
+      let res: { liveSync?: { configured: boolean; synced: boolean; error?: string } };
       if (editingSeason) {
-        await adminApi.updateSeason(editingSeason.id, {
+        res = await adminApi.updateSeason(editingSeason.id, {
           ...seasonForm,
           tv_show_id: selectedShowId,
         });
@@ -189,11 +190,17 @@ export const AdminSeasonsEpisodes: React.FC = () => {
           ...seasonForm,
           tv_show_id: selectedShowId,
         });
+        res = created;
         if (created.id) {
           setSelectedSeasonId(created.id);
         }
       }
 
+      if (res.liveSync?.configured && !res.liveSync.synced) {
+        setPageError(`Saved locally, but live sync failed: ${res.liveSync.error || 'Unknown error'}`);
+      } else {
+        setPageError(null);
+      }
       await refreshCounts();
       setShowSeasonModal(false);
     } catch (err: any) {
@@ -320,10 +327,14 @@ export const AdminSeasonsEpisodes: React.FC = () => {
     };
 
     try {
-      if (editingEpisode) {
-        await adminApi.updateEpisode(editingEpisode.id, payload);
+      const res = editingEpisode
+        ? await adminApi.updateEpisode(editingEpisode.id, payload)
+        : await adminApi.createEpisode(payload);
+
+      if (res.liveSync?.configured && !res.liveSync.synced) {
+        setPageError(`Saved locally, but live sync failed: ${res.liveSync.error || 'Unknown error'}`);
       } else {
-        await adminApi.createEpisode(payload);
+        setPageError(null);
       }
 
       const [updatedEps] = await Promise.all([
@@ -352,10 +363,13 @@ export const AdminSeasonsEpisodes: React.FC = () => {
     setPageError(null);
 
     try {
-      await adminApi.reorderEpisodes(
+      const res = await adminApi.reorderEpisodes(
         selectedSeasonId,
         nextEpisodes.map((ep) => ep.id)
       );
+      if (res.liveSync?.configured && !res.liveSync.synced) {
+        setPageError(`Reordered locally, but live sync failed: ${res.liveSync.error || 'Unknown error'}`);
+      }
       const refreshed = await adminApi.getEpisodesForSeason(selectedSeasonId);
       setEpisodes(refreshed);
     } catch (err: any) {
@@ -374,7 +388,10 @@ export const AdminSeasonsEpisodes: React.FC = () => {
 
     try {
       if (deleteConfirm.type === 'season') {
-        await adminApi.deleteSeason(deleteConfirm.id);
+        const res = await adminApi.deleteSeason(deleteConfirm.id);
+        if (res.liveSync?.configured && !res.liveSync.synced) {
+          setPageError(`Deleted locally, but live sync failed: ${res.liveSync.error || 'Unknown error'}`);
+        }
         const updatedSeasons = await adminApi.getSeasonsForShow(selectedShowId);
         setSeasons(updatedSeasons);
         if (selectedSeasonId === deleteConfirm.id) {
@@ -382,7 +399,10 @@ export const AdminSeasonsEpisodes: React.FC = () => {
         }
         await refreshCounts();
       } else {
-        await adminApi.deleteEpisode(deleteConfirm.id);
+        const res = await adminApi.deleteEpisode(deleteConfirm.id);
+        if (res.liveSync?.configured && !res.liveSync.synced) {
+          setPageError(`Deleted locally, but live sync failed: ${res.liveSync.error || 'Unknown error'}`);
+        }
         const [updatedEps] = await Promise.all([
           adminApi.getEpisodesForSeason(selectedSeasonId),
           refreshCounts(),

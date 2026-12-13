@@ -93,3 +93,20 @@ To create a local admin via CLI directly into `data/database.sqlite`:
 ```bash
 npm run admin:create -- --email "you@example.com" --password "YourStrongPassword123!" --name "Local Admin"
 ```
+
+---
+
+## 4. Instant Live Sync (AI Studio Preview -> Live Cloudflare Website)
+
+Because AI Studio Preview writes to local SQLite (`data/database.sqlite`) while your production site (`https://tv-series-web.mdabrarkhondokar.workers.dev`) reads from Cloudflare D1 (`tv-series-db`), an automatic server-to-server Live Sync Bridge is built into `server/routes.ts` and `worker/index.ts` (`POST /api/admin/sync`).
+
+1. Deploy your updated repository and apply D1 migrations (`npx wrangler d1 migrations apply tv-series-db --remote`).
+2. Generate a random secret (`>= 16` characters) and store it on your Cloudflare Worker:
+   ```bash
+   npx wrangler secret put LIVE_SYNC_SECRET
+   ```
+3. Set the following in AI Studio Environment Variables (or local `.env`):
+   - `LIVE_SITE_URL="https://tv-series-web.mdabrarkhondokar.workers.dev"`
+   - `LIVE_SYNC_SECRET="<exact-same-secret>"`
+4. Every series, season, episode, genre, media URL, and setting you create, edit, or delete in AI Studio immediately syncs live to Cloudflare D1. Use **Sync All Local Data to Live Site** in **Admin Overview** to push existing local items at any time.
+

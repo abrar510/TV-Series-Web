@@ -36,9 +36,17 @@ export const AdminSettings: React.FC<AdminSettingsProps> = ({ onSaved }) => {
     setError(null);
 
     try {
-      await adminApi.updateSettings(settings);
+      const res = await adminApi.updateSettings(settings);
       onSaved?.(settings);
-      setSuccess('Website settings updated successfully.');
+      if (res.liveSync?.configured && !res.liveSync.synced) {
+        setError(`Settings saved locally, but live sync failed: ${res.liveSync.error || 'Unknown error'}`);
+      } else {
+        setSuccess(
+          res.liveSync?.configured && res.liveSync.synced
+            ? 'Website settings updated and synced live.'
+            : 'Website settings updated successfully.'
+        );
+      }
     } catch (err: any) {
       setError(err.message || 'Failed to save settings');
     } finally {

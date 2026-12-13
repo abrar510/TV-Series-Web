@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { DashboardStats } from '../../types';
-import { adminApi } from '../../services/api';
+import { adminApi, LiveSyncStatus } from '../../services/api';
 import {
   Film,
   CheckCircle2,
@@ -11,6 +11,8 @@ import {
   ArrowRight,
   Clock,
   AlertCircle,
+  RefreshCw,
+  Globe,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -20,6 +22,9 @@ interface AdminDashboardProps {
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectTab, onEditShow }) => {
   const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [syncStatus, setSyncStatus] = useState<LiveSyncStatus | null>(null);
+  const [syncingAll, setSyncingAll] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -27,12 +32,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectTab, onE
     setLoading(true);
     setError(null);
     try {
-      const data = await adminApi.getStats();
+      const [data, syncData] = await Promise.all([
+        adminApi.getStats(),
+        adminApi.getSyncStatus().catch(() => null),
+      ]);
       setStats(data);
+      setSyncStatus(syncData);
     } catch (err: any) {
       setError(err?.message || 'Failed to load dashboard statistics from database.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSyncAll = async () => {
+    setSyncingAll(true);
+    setSyncNotice(null);
+    try {
+      const res = await adminApi.syncAllToLive();
+      setSyncNotice({
+        type: 'success',
+        text: `Synced ${res.syncedShows} shows, ${res.syncedSeasons} seasons, and ${res.syncedEpisodes} episodes to ${res.liveSiteUrl}.`,
+      });
+    } catch (err: any) {
+      setSyncNotice({
+        type: 'error',
+        text: err?.message || 'Failed to sync catalog to live Cloudflare site.',
+      });
+    } finally {
+      setSyncingAll(false);
     }
   };
 
@@ -178,14 +206,87 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectTab, onE
         )}
       </div>
 
-      <div className="p-5 rounded-xl bg-neutral-900/30 border border-neutral-800 text-xs text-neutral-400 space-y-2">
-        <h4 className="font-semibold text-neutral-200">Cloudflare D1 Database Configuration</h4>
-        <p className="leading-relaxed">
-          All series, seasons, episodes, genres, media records, and site settings persist to your Cloudflare D1 binding{' '}
-          <code className="text-neutral-200 font-mono">DB</code> (<code className="text-neutral-300 font-mono">tv-series-db</code>). Apply pending migrations with{' '}
-          <code className="text-rose-400 font-mono">npx wrangler d1 migrations apply tv-series-db --remote</code>.
-        </p>
-      </div>
+      {syncStatus?.mode === 'bridge' ? (
+        <div className="p-5 rounded-xl bg-neutral-900/40 border border-neutral-800 text-xs text-neutral-300 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Globe
+                className={`w-4 h-4 shrink-0 ${
+                  syncStatus.configured ? 'text-emerald-400' : 'text-amber-400'
+                }`}
+              />
+              <div>
+                <h4 className="font-semibold text-white">
+                  Live Cloudflare Auto-Sync{' '}
+                  <span
+                    className={`ml-1.5 inline-block px-2 py-0.5 rounded text-[10px] font-semibold ${
+                      syncStatus.configured
+                        ? 'bg-emerald-950/70 text-emerald-400 border border-emerald-800/70'
+                        : 'bg-amber-950/70 text-amber-300 border border-amber-800/70'
+                    }`}
+                  >
+                    {syncStatus.configured ? 'Active' : 'Setup Required'}
+                  </span>
+                </h4>
+                {syncStatus.configured && syncStatus.liveSiteUrl ? (
+                  <p className="text-[11px] text-neutral-400 mt-0.5">
+                    Every create, edit, and delete automatically pushes live to{' '}
+                    <span className="font-mono text-neutral-200">{syncStatus.liveSiteUrl}</span>.
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-neutral-400 mt-0.5">
+                    This preview saves to local SQLite. Configure <code className="font-mono text-neutral-200">LIVE_SITE_URL</code> and{' '}
+                    <code className="font-mono text-neutral-200">LIVE_SYNC_SECRET</code> (min 16 chars) in both Cloudflare Worker Secrets and AI Studio environment variables to mirror posts instantly to your live Cloudflare site.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {syncStatus.configured && (
+              <button
+                type="button"
+                onClick={handleSyncAll}
+                disabled={syncingAll}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 shrink-0 self-start sm:self-auto"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncingAll ? 'animate-spin' : ''}`} />
+                <span>{syncingAll ? 'Syncing All...' : 'Sync All Local Data to Live Site'}</span>
+              </button>
+            )}
+          </div>
+
+          {syncNotice && (
+            <div
+              className={`p-3 rounded-lg border text-xs flex items-start gap-2 ${
+                syncNotice.type === 'success'
+                  ? 'bg-emerald-950/50 border-emerald-800 text-emerald-200'
+                  : 'bg-rose-950/50 border-rose-800 text-rose-200'
+              }`}
+            >
+              {syncNotice.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              )}
+              <span>{syncNotice.text}</span>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="p-5 rounded-xl bg-neutral-900/30 border border-neutral-800 text-xs text-neutral-400 space-y-2">
+          <div className="flex items-center gap-2">
+            <Globe className="w-4 h-4 text-emerald-400 shrink-0" />
+            <h4 className="font-semibold text-neutral-200">Cloudflare D1 Live Connection Active</h4>
+          </div>
+          <p className="leading-relaxed">
+            All series, seasons, episodes, genres, media records, and site settings save directly to your Cloudflare D1 binding{' '}
+            <code className="text-neutral-200 font-mono">DB</code> (<code className="text-neutral-300 font-mono">tv-series-db</code>).
+            {syncStatus?.syncEndpointReady
+              ? ' Remote Live Sync webhook receiver is enabled.'
+              : ' To push posts automatically from AI Studio preview, set LIVE_SYNC_SECRET in Worker Secrets.'}
+          </p>
+        </div>
+      )}
     </div>
   );
 };

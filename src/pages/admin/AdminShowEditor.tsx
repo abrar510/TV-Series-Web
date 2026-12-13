@@ -22,7 +22,11 @@ import {
 interface AdminShowEditorProps {
   showId?: string | null;
   onBack: () => void;
-  onSaved: (id: string, slug: string) => void;
+  onSaved: (
+    id: string,
+    slug: string,
+    notice?: { type: 'success' | 'warning'; text: string }
+  ) => void;
   onViewLive?: (slug: string) => void;
 }
 
@@ -252,18 +256,37 @@ export const AdminShowEditor: React.FC<AdminShowEditorProps> = ({
     };
 
     try {
+      const formatSaveNotice = (
+        baseMsg: string,
+        liveSync?: { configured: boolean; synced: boolean; error?: string }
+      ): { type: 'success' | 'warning'; text: string } => {
+        if (liveSync?.configured && !liveSync.synced) {
+          return {
+            type: 'warning',
+            text: `${baseMsg} However, live sync to Cloudflare failed: ${liveSync.error || 'Unknown error'}.`,
+          };
+        }
+        if (liveSync?.configured && liveSync.synced) {
+          return {
+            type: 'success',
+            text: `${baseMsg} Live website updated immediately.`,
+          };
+        }
+        return { type: 'success', text: baseMsg };
+      };
+
       if (isEditing && showId) {
         const res = await adminApi.updateShow(showId, payload);
-        setSuccessMsg(
-          publishState ? 'Series updated and published.' : 'Series saved as draft.'
-        );
-        onSaved(showId, res.slug);
+        const baseMsg = publishState ? 'Series updated and published.' : 'Series saved as draft.';
+        const notice = formatSaveNotice(baseMsg, res.liveSync);
+        setSuccessMsg(notice.text);
+        onSaved(showId, res.slug, notice);
       } else {
         const res = await adminApi.createShow(payload);
-        setSuccessMsg(
-          publishState ? 'New series published.' : 'New series saved as draft.'
-        );
-        onSaved(res.id, res.slug);
+        const baseMsg = publishState ? 'New series published.' : 'New series saved as draft.';
+        const notice = formatSaveNotice(baseMsg, res.liveSync);
+        setSuccessMsg(notice.text);
+        onSaved(res.id, res.slug, notice);
       }
     } catch (err: any) {
       setError(err?.message || 'Failed to save series');

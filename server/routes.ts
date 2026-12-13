@@ -26,6 +26,64 @@ const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5MB
 const VALID_STATUSES = new Set(['Ongoing', 'Completed', 'Upcoming']);
 const VALID_SOURCE_TYPES = new Set(['embed', 'youtube', 'hls', 'direct']);
 
+function getLiveSyncConfig(): { configured: boolean; liveSiteUrl: string; syncSecret: string } {
+  const rawUrl = (process.env.LIVE_SITE_URL || '').trim().replace(/\/+$/, '');
+  const syncSecret = (process.env.LIVE_SYNC_SECRET || '').trim();
+  let safeUrl = '';
+  if (rawUrl) {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        safeUrl = `${parsed.protocol}//${parsed.host}`;
+      }
+    } catch {
+      safeUrl = '';
+    }
+  }
+  return {
+    configured: Boolean(safeUrl && syncSecret.length >= 16),
+    liveSiteUrl: safeUrl,
+    syncSecret,
+  };
+}
+
+async function pushLiveSync(
+  action: string,
+  payload: Record<string, any>
+): Promise<{ configured: boolean; synced: boolean; error?: string }> {
+  const cfg = getLiveSyncConfig();
+  if (!cfg.configured) {
+    return { configured: false, synced: false };
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const resp = await fetch(`${cfg.liveSiteUrl}/api/admin/sync`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Sync-Secret': cfg.syncSecret,
+      },
+      body: JSON.stringify({ action, ...payload }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+
+    if (!resp.ok) {
+      let msg = `HTTP ${resp.status}`;
+      try {
+        const errBody = await resp.json();
+        if (errBody?.error) msg = String(errBody.error);
+      } catch {}
+      return { configured: true, synced: false, error: msg };
+    }
+    return { configured: true, synced: true };
+  } catch (err: any) {
+    return { configured: true, synced: false, error: err?.message || 'Network sync error' };
+  }
+}
+
 // -----------------------------------------------------------------------------
 // SECURITY & VALIDATION HELPERS
 // -----------------------------------------------------------------------------
@@ -926,6 +984,58 @@ router.post('/admin/change-password', requireAdmin, async (req: Request, res: Re
   }
 });
 
+router.get('/admin/sync-status', requireAdmin, async (_req: Request, res: Response) => {
+  const cfg = getLiveSyncConfig();
+  res.json({
+    mode: 'bridge',
+    configured: cfg.configured,
+    liveSiteUrl: cfg.liveSiteUrl || null,
+  });
+});
+
+router.post('/admin/sync-all', requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    const cfg = getLiveSyncConfig();
+    if (!cfg.configured) {
+      res.status(400).json({
+        error: 'Live sync is not configured yet. Set LIVE_SITE_URL and LIVE_SYNC_SECRET (min 16 chars) in environment variables.',
+      });
+      return;
+    }
+    const db = await getDatabase();
+    const genres = queryAll(db, 'SELECT * FROM genres');
+    const shows = queryAll(db, 'SELECT * FROM tv_shows');
+    const showGenres = queryAll(db, 'SELECT tv_show_id, genre_id FROM tv_show_genres');
+    const seasons = queryAll(db, 'SELECT * FROM seasons');
+    const episodes = queryAll(db, 'SELECT * FROM episodes');
+    const settingsRows = queryAll<{ key: string; value: string }>(db, 'SELECT key, value FROM site_settings');
+    const settings: Record<string, string> = {};
+    for (const r of settingsRows) {
+      if (!r.key.includes('secret') && !r.key.includes('password') && !r.key.includes('token')) {
+        settings[r.key] = r.value;
+      }
+    }
+    const mediaAssets = queryAll(db, "SELECT * FROM media_assets WHERE storage_provider = 'external'");
+
+    const result = await pushLiveSync('full_snapshot', {
+      data: { genres, shows, showGenres, seasons, episodes, settings, mediaAssets },
+    });
+    if (!result.synced) {
+      res.status(502).json({ error: result.error || 'Failed to sync with live Cloudflare site' });
+      return;
+    }
+    res.json({
+      success: true,
+      syncedShows: shows.length,
+      syncedSeasons: seasons.length,
+      syncedEpisodes: episodes.length,
+      liveSiteUrl: cfg.liveSiteUrl,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Live sync failed' });
+  }
+});
+
 // -----------------------------------------------------------------------------
 // PROTECTED ADMIN CONTENT MANAGEMENT
 // -----------------------------------------------------------------------------
@@ -1163,7 +1273,11 @@ async function handleAdminCreateShow(req: Request, res: Response) {
       }
     }
 
-    res.status(201).json({ success: true, id, slug });
+    const savedShow = queryOne(db, 'SELECT * FROM tv_shows WHERE id = ?', [id]);
+    const savedGenres = queryAll<{ genre_id: string }>(db, 'SELECT genre_id FROM tv_show_genres WHERE tv_show_id = ?', [id]).map((g) => g.genre_id);
+    const liveSync = savedShow ? await pushLiveSync('upsert_show', { show: savedShow, genre_ids: savedGenres }) : { configured: false, synced: false };
+
+    res.status(201).json({ success: true, id, slug, liveSync });
   } catch (err) {
     console.error('Error creating show:', err);
     res.status(500).json({ error: 'Failed to create show' });
@@ -1265,7 +1379,11 @@ async function handleAdminUpdateShow(req: Request, res: Response) {
     const episodesCount = queryOne<{ c: number }>(db, 'SELECT COUNT(*) as c FROM episodes WHERE tv_show_id = ?', [id])?.c || 0;
     execute(db, 'UPDATE tv_shows SET seasons_count = ?, episodes_count = ? WHERE id = ?', [seasonsCount, episodesCount, id]);
 
-    res.json({ success: true, id, slug });
+    const savedShow = queryOne(db, 'SELECT * FROM tv_shows WHERE id = ?', [id]);
+    const savedGenres = queryAll<{ genre_id: string }>(db, 'SELECT genre_id FROM tv_show_genres WHERE tv_show_id = ?', [id]).map((g) => g.genre_id);
+    const liveSync = savedShow ? await pushLiveSync('upsert_show', { show: savedShow, genre_ids: savedGenres }) : { configured: false, synced: false };
+
+    res.json({ success: true, id, slug, liveSync });
   } catch (err) {
     console.error('Error updating show:', err);
     res.status(500).json({ error: 'Failed to update show' });
@@ -1285,7 +1403,8 @@ async function handleAdminDeleteShow(req: Request, res: Response) {
       return;
     }
     execute(db, 'DELETE FROM tv_shows WHERE id = ?', [id]);
-    res.json({ success: true, message: 'TV Show deleted successfully' });
+    const liveSync = await pushLiveSync('delete_show', { id });
+    res.json({ success: true, message: 'TV Show deleted successfully', liveSync });
   } catch {
     res.status(500).json({ error: 'Failed to delete show' });
   }
@@ -1369,7 +1488,10 @@ router.post('/admin/seasons', requireAdmin, async (req: Request, res: Response) 
     const seasonsCount = queryOne<{ c: number }>(db, 'SELECT COUNT(*) as c FROM seasons WHERE tv_show_id = ?', [tv_show_id])?.c || 0;
     execute(db, 'UPDATE tv_shows SET seasons_count = ?, updated_at = ? WHERE id = ?', [seasonsCount, now, tv_show_id]);
 
-    res.status(201).json({ success: true, id });
+    const savedSeason = queryOne(db, 'SELECT * FROM seasons WHERE id = ?', [id]);
+    const liveSync = savedSeason ? await pushLiveSync('upsert_season', { season: savedSeason }) : { configured: false, synced: false };
+
+    res.status(201).json({ success: true, id, liveSync });
   } catch {
     res.status(500).json({ error: 'Failed to create season' });
   }
@@ -1404,7 +1526,6 @@ router.put('/admin/seasons/:id', requireAdmin, async (req: Request, res: Respons
     }
 
     const now = new Date().toISOString();
-
     execute(
       db,
       `UPDATE seasons SET
@@ -1415,7 +1536,7 @@ router.put('/admin/seasons/:id', requireAdmin, async (req: Request, res: Respons
         sNum,
         String(title || `Season ${sNum}`).trim(),
         String(overview || '').trim(),
-        String(poster_url || '').trim(),
+        normalizeMediaUrl(poster_url),
         String(release_date || '').trim(),
         parseInt(display_order, 10) || sNum,
         is_published ? 1 : 0,
@@ -1427,7 +1548,10 @@ router.put('/admin/seasons/:id', requireAdmin, async (req: Request, res: Respons
     execute(db, 'UPDATE episodes SET season_number = ? WHERE season_id = ?', [sNum, id]);
     execute(db, 'UPDATE tv_shows SET updated_at = ? WHERE id = ?', [now, season.tv_show_id]);
 
-    res.json({ success: true });
+    const savedSeason = queryOne(db, 'SELECT * FROM seasons WHERE id = ?', [id]);
+    const liveSync = savedSeason ? await pushLiveSync('upsert_season', { season: savedSeason }) : { configured: false, synced: false };
+
+    res.json({ success: true, liveSync });
   } catch {
     res.status(500).json({ error: 'Failed to update season' });
   }
@@ -1455,7 +1579,8 @@ router.delete('/admin/seasons/:id', requireAdmin, async (req: Request, res: Resp
       season.tv_show_id,
     ]);
 
-    res.json({ success: true });
+    const liveSync = await pushLiveSync('delete_season', { id, tv_show_id: season.tv_show_id });
+    res.json({ success: true, liveSync });
   } catch {
     res.status(500).json({ error: 'Failed to delete season' });
   }
@@ -1501,7 +1626,8 @@ router.put('/admin/seasons/:seasonId/episodes/reorder', requireAdmin, async (req
       ]);
     }
 
-    res.json({ success: true });
+    const liveSync = await pushLiveSync('reorder_episodes', { season_id: seasonId, orderedIds });
+    res.json({ success: true, liveSync });
   } catch {
     res.status(500).json({ error: 'Failed to reorder episodes' });
   }
@@ -1611,7 +1737,10 @@ router.post('/admin/episodes', requireAdmin, async (req: Request, res: Response)
     const showEpCount = queryOne<{ c: number }>(db, 'SELECT COUNT(*) as c FROM episodes WHERE tv_show_id = ?', [season.tv_show_id])?.c || 0;
     execute(db, 'UPDATE tv_shows SET episodes_count = ?, updated_at = ? WHERE id = ?', [showEpCount, now, season.tv_show_id]);
 
-    res.status(201).json({ success: true, id });
+    const savedEp = queryOne(db, 'SELECT * FROM episodes WHERE id = ?', [id]);
+    const liveSync = savedEp ? await pushLiveSync('upsert_episode', { episode: savedEp }) : { configured: false, synced: false };
+
+    res.status(201).json({ success: true, id, liveSync });
   } catch (err) {
     console.error('Error creating episode:', err);
     res.status(500).json({ error: 'Failed to create episode' });
@@ -1702,7 +1831,10 @@ router.put('/admin/episodes/:id', requireAdmin, async (req: Request, res: Respon
 
     execute(db, 'UPDATE tv_shows SET updated_at = ? WHERE id = ?', [now, ep.tv_show_id]);
 
-    res.json({ success: true });
+    const savedEp = queryOne(db, 'SELECT * FROM episodes WHERE id = ?', [id]);
+    const liveSync = savedEp ? await pushLiveSync('upsert_episode', { episode: savedEp }) : { configured: false, synced: false };
+
+    res.json({ success: true, liveSync });
   } catch {
     res.status(500).json({ error: 'Failed to update episode' });
   }
@@ -1727,7 +1859,8 @@ router.delete('/admin/episodes/:id', requireAdmin, async (req: Request, res: Res
     const showEpCount = queryOne<{ c: number }>(db, 'SELECT COUNT(*) as c FROM episodes WHERE tv_show_id = ?', [ep.tv_show_id])?.c || 0;
     execute(db, 'UPDATE tv_shows SET episodes_count = ?, updated_at = ? WHERE id = ?', [showEpCount, now, ep.tv_show_id]);
 
-    res.json({ success: true });
+    const liveSync = await pushLiveSync('delete_episode', { id, season_id: ep.season_id, tv_show_id: ep.tv_show_id });
+    res.json({ success: true, liveSync });
   } catch {
     res.status(500).json({ error: 'Failed to delete episode' });
   }
@@ -1784,7 +1917,11 @@ router.post('/admin/genres', requireAdmin, async (req: Request, res: Response) =
       String(description || '').trim(),
     ]);
 
-    res.status(201).json({ success: true, id, name: name.trim(), slug: genSlug });
+    const liveSync = await pushLiveSync('upsert_genre', {
+      genre: { id, name: name.trim(), slug: genSlug, description: String(description || '').trim() },
+    });
+
+    res.status(201).json({ success: true, id, name: name.trim(), slug: genSlug, liveSync });
   } catch {
     res.status(500).json({ error: 'Failed to create genre' });
   }
@@ -1825,7 +1962,11 @@ router.put('/admin/genres/:id', requireAdmin, async (req: Request, res: Response
       id,
     ]);
 
-    res.json({ success: true });
+    const liveSync = await pushLiveSync('upsert_genre', {
+      genre: { id, name: name.trim(), slug: genSlug, description: String(description || '').trim() },
+    });
+
+    res.json({ success: true, liveSync });
   } catch {
     res.status(500).json({ error: 'Failed to update genre' });
   }
@@ -1835,7 +1976,8 @@ router.delete('/admin/genres/:id', requireAdmin, async (req: Request, res: Respo
   try {
     const db = await getDatabase();
     execute(db, 'DELETE FROM genres WHERE id = ?', [req.params.id]);
-    res.json({ success: true });
+    const liveSync = await pushLiveSync('delete_genre', { id: req.params.id });
+    res.json({ success: true, liveSync });
   } catch {
     res.status(500).json({ error: 'Failed to delete genre' });
   }
@@ -1876,7 +2018,8 @@ router.put('/admin/settings', requireAdmin, async (req: Request, res: Response) 
       }
     }
 
-    res.json({ success: true, message: 'Settings saved successfully' });
+    const liveSync = await pushLiveSync('upsert_settings', { settings: updates });
+    res.json({ success: true, message: 'Settings saved successfully', liveSync });
   } catch {
     res.status(500).json({ error: 'Failed to update settings' });
   }
@@ -1944,7 +2087,8 @@ router.post('/admin/upload', requireAdmin, async (req: Request, res: Response) =
           'INSERT INTO media_assets (id, storage_key, url, filename, mime_type, size_bytes, storage_provider, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
           [asset.id, asset.storage_key, asset.url, asset.filename, asset.mime_type, asset.size_bytes, asset.storage_provider, asset.created_at]
         );
-        res.status(201).json({ success: true, asset, url: asset.url, storageKey: key, source: 'external' });
+        const liveSync = await pushLiveSync('upsert_media', { asset });
+        res.status(201).json({ success: true, asset, url: asset.url, storageKey: key, source: 'external', liveSync });
         return;
       }
 
@@ -2076,7 +2220,8 @@ router.delete('/admin/media/:id', requireAdmin, async (req: Request, res: Respon
     }
 
     execute(db, 'DELETE FROM media_assets WHERE id = ?', [asset.id]);
-    res.json({ success: true });
+    const liveSync = await pushLiveSync('delete_media', { id: asset.id });
+    res.json({ success: true, liveSync });
   } catch {
     res.status(500).json({ error: 'Failed to delete media asset' });
   }

@@ -40,6 +40,7 @@ export interface Env {
   ASSETS?: { fetch: (request: Request) => Promise<Response> };
   ENVIRONMENT?: string;
   ADMIN_SETUP_SECRET?: string;
+  LIVE_SYNC_SECRET?: string;
 }
 
 interface AdminUser {
@@ -1036,6 +1037,386 @@ export default {
       }
 
       // =======================================================================
+      // SERVER-TO-SERVER LIVE SYNC ENDPOINT (Protected by LIVE_SYNC_SECRET)
+      // =======================================================================
+      if (pathname === '/api/admin/sync' && method === 'POST') {
+        const expectedSyncSecret = (env.LIVE_SYNC_SECRET || '').trim();
+        if (expectedSyncSecret.length < 16) {
+          return jsonResponse(
+            {
+              error: 'Live sync is not enabled on this Cloudflare Worker. Configure LIVE_SYNC_SECRET (min 16 chars) in Worker Secrets.',
+            },
+            503
+          );
+        }
+
+        const providedSecret = (request.headers.get('X-Sync-Secret') || '').trim();
+        if (!providedSecret || !timingSafeEqualStr(providedSecret, expectedSyncSecret)) {
+          return jsonResponse({ error: 'Unauthorized: Invalid sync secret' }, 401);
+        }
+
+        const dbOrRes = requireDb();
+        if (dbOrRes instanceof Response) return dbOrRes;
+
+        const body = await readJsonBody(request);
+        const action = String(body?.action || '').trim();
+        const now = new Date().toISOString();
+
+        const upsertGenreRow = async (g: any) => {
+          if (!g?.id || !g?.name) return;
+          const gSlug = g.slug ? slugify(String(g.slug)) : slugify(String(g.name));
+          if (!gSlug) return;
+          const dup = await dbOrRes
+            .prepare('SELECT id FROM genres WHERE (slug = ? OR name = ?) AND id != ?')
+            .bind(gSlug, String(g.name).trim(), String(g.id))
+            .first<{ id: string }>();
+          const targetSlug = dup ? `${gSlug}-${String(g.id).slice(-4)}` : gSlug;
+          const targetName = dup ? `${String(g.name).trim()} (${String(g.id).slice(-4)})` : String(g.name).trim();
+          await dbOrRes
+            .prepare(
+              `INSERT INTO genres (id, name, slug, description)
+               VALUES (?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET name = excluded.name, slug = excluded.slug, description = excluded.description`
+            )
+            .bind(String(g.id), targetName, targetSlug, String(g.description || '').trim())
+            .run();
+        };
+
+        const upsertShowRow = async (s: any, genreIds?: string[]) => {
+          if (!s?.id || !s?.title) return;
+          if (!isSafeMediaUrl(s.poster_url) || !isSafeMediaUrl(s.backdrop_url)) {
+            throw new Error('Unsafe poster or backdrop URL');
+          }
+          const baseSlug = s.slug ? slugify(String(s.slug)) : slugify(String(s.title));
+          let finalSlug = baseSlug || `show-${Date.now()}`;
+          const dup = await dbOrRes
+            .prepare('SELECT id FROM tv_shows WHERE slug = ? AND id != ?')
+            .bind(finalSlug, String(s.id))
+            .first<{ id: string }>();
+          if (dup) {
+            finalSlug = `${finalSlug}-${String(s.id).slice(-4)}`;
+          }
+          const showStatus = VALID_STATUSES.has(s.status) ? s.status : 'Ongoing';
+          const releaseYear = Math.min(2100, Math.max(1900, parseInt(s.release_year, 10) || new Date().getFullYear()));
+          const endYear = s.end_year ? Math.min(2100, Math.max(1900, parseInt(s.end_year, 10))) : null;
+          const imdbRating = Math.min(10, Math.max(0, parseFloat(s.imdb_rating) || 0.0));
+
+          await dbOrRes
+            .prepare(
+              `INSERT INTO tv_shows (
+                id, title, slug, original_title, overview, full_description, release_year, end_year,
+                status, content_rating, country, language, imdb_rating, seasons_count, episodes_count, cast_members,
+                director, creator, poster_url, backdrop_url, youtube_trailer_id, seo_title,
+                seo_meta_description, keywords, is_featured, is_trending, is_published, view_count, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(id) DO UPDATE SET
+                title = excluded.title, slug = excluded.slug, original_title = excluded.original_title,
+                overview = excluded.overview, full_description = excluded.full_description,
+                release_year = excluded.release_year, end_year = excluded.end_year, status = excluded.status,
+                content_rating = excluded.content_rating, country = excluded.country, language = excluded.language,
+                imdb_rating = excluded.imdb_rating, cast_members = excluded.cast_members,
+                director = excluded.director, creator = excluded.creator,
+                poster_url = excluded.poster_url, backdrop_url = excluded.backdrop_url,
+                youtube_trailer_id = excluded.youtube_trailer_id, seo_title = excluded.seo_title,
+                seo_meta_description = excluded.seo_meta_description, keywords = excluded.keywords,
+                is_featured = excluded.is_featured, is_trending = excluded.is_trending,
+                is_published = excluded.is_published, updated_at = excluded.updated_at`
+            )
+            .bind(
+              String(s.id),
+              String(s.title).trim(),
+              finalSlug,
+              String(s.original_title || s.title).trim(),
+              String(s.overview || '').trim(),
+              String(s.full_description || '').trim(),
+              releaseYear,
+              endYear,
+              showStatus,
+              String(s.content_rating || 'TV-MA').trim() || 'TV-MA',
+              String(s.country || 'United States').trim(),
+              String(s.language || 'English').trim(),
+              imdbRating,
+              parseInt(s.seasons_count, 10) || 0,
+              parseInt(s.episodes_count, 10) || 0,
+              String(s.cast_members || '').trim(),
+              String(s.director || '').trim(),
+              String(s.creator || '').trim(),
+              normalizeMediaUrl(s.poster_url),
+              normalizeMediaUrl(s.backdrop_url),
+              String(s.youtube_trailer_id || '').trim(),
+              String(s.seo_title || s.title).trim(),
+              String(s.seo_meta_description || s.overview || '').trim(),
+              String(s.keywords || '').trim(),
+              s.is_featured ? 1 : 0,
+              s.is_trending ? 1 : 0,
+              s.is_published ? 1 : 0,
+              parseInt(s.view_count, 10) || 0,
+              String(s.created_at || now),
+              String(s.updated_at || now)
+            )
+            .run();
+
+          if (Array.isArray(genreIds)) {
+            await dbOrRes.prepare('DELETE FROM tv_show_genres WHERE tv_show_id = ?').bind(String(s.id)).run();
+            for (const gId of genreIds) {
+              if (typeof gId === 'string' && gId) {
+                await dbOrRes
+                  .prepare('INSERT OR IGNORE INTO tv_show_genres (tv_show_id, genre_id) VALUES (?, ?)')
+                  .bind(String(s.id), gId)
+                  .run();
+              }
+            }
+          }
+        };
+
+        const recomputeShowCounts = async (showId: string) => {
+          const sCount = (await dbOrRes.prepare('SELECT COUNT(*) as c FROM seasons WHERE tv_show_id = ?').bind(showId).first<{ c: number }>())?.c || 0;
+          const eCount = (await dbOrRes.prepare('SELECT COUNT(*) as c FROM episodes WHERE tv_show_id = ?').bind(showId).first<{ c: number }>())?.c || 0;
+          await dbOrRes
+            .prepare('UPDATE tv_shows SET seasons_count = ?, episodes_count = ?, updated_at = ? WHERE id = ?')
+            .bind(sCount, eCount, now, showId)
+            .run();
+        };
+
+        const upsertSeasonRow = async (sea: any) => {
+          if (!sea?.id || !sea?.tv_show_id) return;
+          if (!isSafeMediaUrl(sea.poster_url)) throw new Error('Unsafe season poster URL');
+          const sNum = Math.max(1, parseInt(sea.season_number, 10) || 1);
+          await dbOrRes
+            .prepare(
+              `INSERT INTO seasons (
+                id, tv_show_id, season_number, title, overview, poster_url, release_date,
+                episode_count, display_order, is_published, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(id) DO UPDATE SET
+                season_number = excluded.season_number, title = excluded.title, overview = excluded.overview,
+                poster_url = excluded.poster_url, release_date = excluded.release_date,
+                display_order = excluded.display_order, is_published = excluded.is_published,
+                updated_at = excluded.updated_at`
+            )
+            .bind(
+              String(sea.id),
+              String(sea.tv_show_id),
+              sNum,
+              String(sea.title || `Season ${sNum}`).trim(),
+              String(sea.overview || '').trim(),
+              normalizeMediaUrl(sea.poster_url),
+              String(sea.release_date || '').trim(),
+              parseInt(sea.episode_count, 10) || 0,
+              parseInt(sea.display_order, 10) || sNum,
+              sea.is_published ? 1 : 0,
+              String(sea.created_at || now),
+              String(sea.updated_at || now)
+            )
+            .run();
+          await dbOrRes.prepare('UPDATE episodes SET season_number = ? WHERE season_id = ?').bind(sNum, String(sea.id)).run();
+          await recomputeShowCounts(String(sea.tv_show_id));
+        };
+
+        const upsertEpisodeRow = async (ep: any) => {
+          if (!ep?.id || !ep?.season_id || !ep?.tv_show_id) return;
+          if (
+            !isSafeMediaUrl(ep.thumbnail_url) ||
+            !isSafeExternalUrl(ep.video_url) ||
+            !isSafeExternalUrl(ep.external_watch_link) ||
+            !isSafeExternalUrl(ep.download_link)
+          ) {
+            throw new Error('Unsafe episode URL');
+          }
+          const epNum = Math.max(1, parseInt(ep.episode_number, 10) || 1);
+          const sNum = Math.max(1, parseInt(ep.season_number, 10) || 1);
+          const sourceType = VALID_SOURCE_TYPES.has(ep.video_source_type) ? ep.video_source_type : 'embed';
+          const sanitizedSources = parseVideoSources(ep.video_sources);
+          await dbOrRes
+            .prepare(
+              `INSERT INTO episodes (
+                id, season_id, tv_show_id, episode_number, season_number, title, description,
+                thumbnail_url, release_date, runtime_minutes, video_source_type, video_url,
+                external_watch_link, download_link, language, quality, video_sources,
+                display_order, is_published, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(id) DO UPDATE SET
+                episode_number = excluded.episode_number, season_number = excluded.season_number,
+                title = excluded.title, description = excluded.description,
+                thumbnail_url = excluded.thumbnail_url, release_date = excluded.release_date,
+                runtime_minutes = excluded.runtime_minutes, video_source_type = excluded.video_source_type,
+                video_url = excluded.video_url, external_watch_link = excluded.external_watch_link,
+                download_link = excluded.download_link, language = excluded.language,
+                quality = excluded.quality, video_sources = excluded.video_sources,
+                display_order = excluded.display_order, is_published = excluded.is_published,
+                updated_at = excluded.updated_at`
+            )
+            .bind(
+              String(ep.id),
+              String(ep.season_id),
+              String(ep.tv_show_id),
+              epNum,
+              sNum,
+              String(ep.title || `Episode ${epNum}`).trim(),
+              String(ep.description || '').trim(),
+              normalizeMediaUrl(ep.thumbnail_url),
+              String(ep.release_date || '').trim(),
+              Math.max(1, parseInt(ep.runtime_minutes, 10) || 45),
+              sourceType,
+              String(ep.video_url || '').trim(),
+              String(ep.external_watch_link || '').trim(),
+              String(ep.download_link || '').trim(),
+              String(ep.language || 'English').trim() || 'English',
+              String(ep.quality || '1080p').trim() || '1080p',
+              JSON.stringify(sanitizedSources),
+              parseInt(ep.display_order, 10) || epNum,
+              ep.is_published ? 1 : 0,
+              String(ep.created_at || now),
+              String(ep.updated_at || now)
+            )
+            .run();
+          const seaCount = (await dbOrRes.prepare('SELECT COUNT(*) as c FROM episodes WHERE season_id = ?').bind(String(ep.season_id)).first<{ c: number }>())?.c || 0;
+          await dbOrRes.prepare('UPDATE seasons SET episode_count = ?, updated_at = ? WHERE id = ?').bind(seaCount, now, String(ep.season_id)).run();
+          await recomputeShowCounts(String(ep.tv_show_id));
+        };
+
+        try {
+          if (action === 'upsert_genre') {
+            await upsertGenreRow(body.genre);
+          } else if (action === 'delete_genre' && body?.id) {
+            await dbOrRes.prepare('DELETE FROM genres WHERE id = ?').bind(String(body.id)).run();
+          } else if (action === 'upsert_show') {
+            await upsertShowRow(body.show, body.genre_ids);
+            await recomputeShowCounts(String(body.show?.id || ''));
+          } else if (action === 'delete_show' && body?.id) {
+            await dbOrRes.prepare('DELETE FROM tv_shows WHERE id = ?').bind(String(body.id)).run();
+          } else if (action === 'upsert_season') {
+            await upsertSeasonRow(body.season);
+          } else if (action === 'delete_season' && body?.id) {
+            const seasonRow = await dbOrRes.prepare('SELECT tv_show_id FROM seasons WHERE id = ?').bind(String(body.id)).first<{ tv_show_id: string }>();
+            await dbOrRes.prepare('DELETE FROM seasons WHERE id = ?').bind(String(body.id)).run();
+            const targetShowId = seasonRow?.tv_show_id || body.tv_show_id;
+            if (targetShowId) await recomputeShowCounts(String(targetShowId));
+          } else if (action === 'upsert_episode') {
+            await upsertEpisodeRow(body.episode);
+          } else if (action === 'delete_episode' && body?.id) {
+            const epRow = await dbOrRes.prepare('SELECT season_id, tv_show_id FROM episodes WHERE id = ?').bind(String(body.id)).first<{ season_id: string; tv_show_id: string }>();
+            await dbOrRes.prepare('DELETE FROM episodes WHERE id = ?').bind(String(body.id)).run();
+            const targetSeasonId = epRow?.season_id || body.season_id;
+            const targetShowId = epRow?.tv_show_id || body.tv_show_id;
+            if (targetSeasonId) {
+              const seaCount = (await dbOrRes.prepare('SELECT COUNT(*) as c FROM episodes WHERE season_id = ?').bind(String(targetSeasonId)).first<{ c: number }>())?.c || 0;
+              await dbOrRes.prepare('UPDATE seasons SET episode_count = ?, updated_at = ? WHERE id = ?').bind(seaCount, now, String(targetSeasonId)).run();
+            }
+            if (targetShowId) await recomputeShowCounts(String(targetShowId));
+          } else if (action === 'reorder_episodes' && body?.season_id && Array.isArray(body?.orderedIds)) {
+            const stmts = body.orderedIds.map((epId: any, idx: number) =>
+              dbOrRes
+                .prepare('UPDATE episodes SET display_order = ?, updated_at = ? WHERE id = ? AND season_id = ?')
+                .bind(idx + 1, now, String(epId), String(body.season_id))
+            );
+            if (stmts.length > 0) await dbOrRes.batch(stmts);
+          } else if (action === 'upsert_settings' && body?.settings && typeof body.settings === 'object') {
+            for (const [k, v] of Object.entries(body.settings)) {
+              if (!/^[a-z0-9_]{1,64}$/i.test(k)) continue;
+              if (k.includes('secret') || k.includes('password') || k.includes('token')) continue;
+              await dbOrRes
+                .prepare(
+                  `INSERT INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)
+                   ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+                )
+                .bind(k, String(v ?? ''), now)
+                .run();
+            }
+          } else if (action === 'upsert_media' && body?.asset?.id && body?.asset?.url) {
+            const a = body.asset;
+            if (!isSafeExternalUrl(a.url)) throw new Error('Unsafe media URL');
+            await dbOrRes
+              .prepare(
+                `INSERT INTO media_assets (id, storage_key, url, filename, mime_type, size_bytes, storage_provider, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT(id) DO UPDATE SET url = excluded.url, filename = excluded.filename`
+              )
+              .bind(
+                String(a.id),
+                String(a.storage_key || `ext_${a.id}`),
+                normalizeMediaUrl(a.url),
+                String(a.filename || 'external-image').slice(0, 120),
+                String(a.mime_type || 'image/external'),
+                parseInt(a.size_bytes, 10) || 0,
+                'external',
+                String(a.created_at || now)
+              )
+              .run();
+          } else if (action === 'delete_media' && body?.id) {
+            await dbOrRes.prepare('DELETE FROM media_assets WHERE id = ?').bind(String(body.id)).run();
+          } else if (action === 'full_snapshot' && body?.data) {
+            const d = body.data;
+            if (Array.isArray(d.genres)) {
+              for (const g of d.genres) await upsertGenreRow(g);
+            }
+            if (Array.isArray(d.shows)) {
+              const showGenreMap = new Map<string, string[]>();
+              if (Array.isArray(d.showGenres)) {
+                for (const sg of d.showGenres) {
+                  if (sg?.tv_show_id && sg?.genre_id) {
+                    const arr = showGenreMap.get(sg.tv_show_id) || [];
+                    arr.push(sg.genre_id);
+                    showGenreMap.set(sg.tv_show_id, arr);
+                  }
+                }
+              }
+              for (const s of d.shows) {
+                await upsertShowRow(s, showGenreMap.get(s.id) || []);
+              }
+            }
+            if (Array.isArray(d.seasons)) {
+              for (const sea of d.seasons) await upsertSeasonRow(sea);
+            }
+            if (Array.isArray(d.episodes)) {
+              for (const ep of d.episodes) await upsertEpisodeRow(ep);
+            }
+            if (d.settings && typeof d.settings === 'object') {
+              for (const [k, v] of Object.entries(d.settings)) {
+                if (!/^[a-z0-9_]{1,64}$/i.test(k)) continue;
+                if (k.includes('secret') || k.includes('password') || k.includes('token')) continue;
+                await dbOrRes
+                  .prepare(
+                    `INSERT INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+                  )
+                  .bind(k, String(v ?? ''), now)
+                  .run();
+              }
+            }
+            if (Array.isArray(d.mediaAssets)) {
+              for (const a of d.mediaAssets) {
+                if (a?.id && isSafeExternalUrl(a.url)) {
+                  await dbOrRes
+                    .prepare(
+                      `INSERT INTO media_assets (id, storage_key, url, filename, mime_type, size_bytes, storage_provider, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                       ON CONFLICT(id) DO UPDATE SET url = excluded.url, filename = excluded.filename`
+                    )
+                    .bind(
+                      String(a.id),
+                      String(a.storage_key || `ext_${a.id}`),
+                      normalizeMediaUrl(a.url),
+                      String(a.filename || 'external-image').slice(0, 120),
+                      String(a.mime_type || 'image/external'),
+                      parseInt(a.size_bytes, 10) || 0,
+                      'external',
+                      String(a.created_at || now)
+                    )
+                    .run();
+                }
+              }
+            }
+          } else {
+            return jsonResponse({ error: `Unsupported sync action: ${action}` }, 400);
+          }
+          return jsonResponse({ success: true, action });
+        } catch (syncErr: any) {
+          return jsonResponse({ error: syncErr?.message || 'Sync operation failed' }, 400);
+        }
+      }
+
+      // =======================================================================
       // PROTECTED ADMIN ROUTES
       // =======================================================================
       if (pathname.startsWith('/api/admin/')) {
@@ -1051,6 +1432,15 @@ export default {
         // GET /api/admin/me
         if (pathname === '/api/admin/me' && method === 'GET') {
           return jsonResponse({ user: adminUser, csrfToken });
+        }
+
+        // GET /api/admin/sync-status
+        if (pathname === '/api/admin/sync-status' && method === 'GET') {
+          return jsonResponse({
+            mode: 'direct-d1',
+            configured: true,
+            syncEndpointReady: (env.LIVE_SYNC_SECRET || '').trim().length >= 16,
+          });
         }
 
         // POST /api/admin/change-password

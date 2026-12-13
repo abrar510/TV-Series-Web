@@ -39,15 +39,31 @@ export const AdminGenres: React.FC = () => {
 
     try {
       if (editingGenre) {
-        await adminApi.updateGenre(editingGenre.id, {
+        const res = await adminApi.updateGenre(editingGenre.id, {
           name: name.trim(),
           description: description.trim(),
         });
-        setSuccess('Genre updated successfully');
+        if (res.liveSync?.configured && !res.liveSync.synced) {
+          setError(`Genre updated locally, but live sync failed: ${res.liveSync.error || 'Unknown error'}`);
+        } else {
+          setSuccess(
+            res.liveSync?.configured && res.liveSync.synced
+              ? 'Genre updated and synced live.'
+              : 'Genre updated successfully'
+          );
+        }
         setEditingGenre(null);
       } else {
-        await adminApi.createGenre({ name: name.trim(), description: description.trim() });
-        setSuccess('Genre created successfully');
+        const res = await adminApi.createGenre({ name: name.trim(), description: description.trim() });
+        if (res.liveSync?.configured && !res.liveSync.synced) {
+          setError(`Genre created locally, but live sync failed: ${res.liveSync.error || 'Unknown error'}`);
+        } else {
+          setSuccess(
+            res.liveSync?.configured && res.liveSync.synced
+              ? 'Genre created and synced live.'
+              : 'Genre created successfully'
+          );
+        }
       }
       setName('');
       setDescription('');
@@ -76,10 +92,16 @@ export const AdminGenres: React.FC = () => {
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     setError(null);
+    setSuccess(null);
     try {
-      await adminApi.deleteGenre(deleteTarget.id);
+      const res = await adminApi.deleteGenre(deleteTarget.id);
+      const deletedName = deleteTarget.name;
       setDeleteTarget(null);
-      setSuccess(`Deleted genre "${deleteTarget.name}"`);
+      if (res.liveSync?.configured && !res.liveSync.synced) {
+        setError(`Deleted genre "${deletedName}" locally, but live sync failed: ${res.liveSync.error || 'Unknown error'}`);
+      } else {
+        setSuccess(`Deleted genre "${deletedName}"${res.liveSync?.synced ? ' and synced live' : ''}`);
+      }
       await loadGenres();
     } catch (err: any) {
       setError(`Error deleting genre: ${err.message}`);

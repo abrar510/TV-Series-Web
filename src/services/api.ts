@@ -10,6 +10,19 @@ import {
   MediaAsset,
 } from '../types';
 
+export interface LiveSyncResult {
+  configured: boolean;
+  synced: boolean;
+  error?: string;
+}
+
+export interface LiveSyncStatus {
+  mode: 'bridge' | 'direct-d1';
+  configured: boolean;
+  liveSiteUrl?: string | null;
+  syncEndpointReady?: boolean;
+}
+
 let memoryCsrfToken: string | null = null;
 
 export function setCsrfToken(token: string | null): void {
@@ -196,14 +209,14 @@ export const adminApi = {
   },
 
   createShow: (showData: any) => {
-    return request<{ success: boolean; id: string; slug: string }>('/api/admin/shows', {
+    return request<{ success: boolean; id: string; slug: string; liveSync?: LiveSyncResult }>('/api/admin/shows', {
       method: 'POST',
       body: JSON.stringify(showData),
     });
   },
 
   updateShow: (id: string, showData: any) => {
-    return request<{ success: boolean; id: string; slug: string }>(
+    return request<{ success: boolean; id: string; slug: string; liveSync?: LiveSyncResult }>(
       `/api/admin/shows/${encodeURIComponent(id)}`,
       {
         method: 'PUT',
@@ -213,7 +226,7 @@ export const adminApi = {
   },
 
   deleteShow: (id: string) => {
-    return request<{ success: boolean }>(`/api/admin/shows/${encodeURIComponent(id)}`, {
+    return request<{ success: boolean; liveSync?: LiveSyncResult }>(`/api/admin/shows/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
   },
@@ -224,21 +237,21 @@ export const adminApi = {
   },
 
   createSeason: (seasonData: any) => {
-    return request<{ success: boolean; id: string }>('/api/admin/seasons', {
+    return request<{ success: boolean; id: string; liveSync?: LiveSyncResult }>('/api/admin/seasons', {
       method: 'POST',
       body: JSON.stringify(seasonData),
     });
   },
 
   updateSeason: (id: string, seasonData: any) => {
-    return request<{ success: boolean }>(`/api/admin/seasons/${encodeURIComponent(id)}`, {
+    return request<{ success: boolean; liveSync?: LiveSyncResult }>(`/api/admin/seasons/${encodeURIComponent(id)}`, {
       method: 'PUT',
       body: JSON.stringify(seasonData),
     });
   },
 
   deleteSeason: (id: string) => {
-    return request<{ success: boolean }>(`/api/admin/seasons/${encodeURIComponent(id)}`, {
+    return request<{ success: boolean; liveSync?: LiveSyncResult }>(`/api/admin/seasons/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
   },
@@ -249,7 +262,7 @@ export const adminApi = {
   },
 
   reorderEpisodes: (seasonId: string, orderedIds: string[]) => {
-    return request<{ success: boolean }>(
+    return request<{ success: boolean; liveSync?: LiveSyncResult }>(
       `/api/admin/seasons/${encodeURIComponent(seasonId)}/episodes/reorder`,
       {
         method: 'PUT',
@@ -259,21 +272,21 @@ export const adminApi = {
   },
 
   createEpisode: (episodeData: any) => {
-    return request<{ success: boolean; id: string }>('/api/admin/episodes', {
+    return request<{ success: boolean; id: string; liveSync?: LiveSyncResult }>('/api/admin/episodes', {
       method: 'POST',
       body: JSON.stringify(episodeData),
     });
   },
 
   updateEpisode: (id: string, episodeData: any) => {
-    return request<{ success: boolean }>(`/api/admin/episodes/${encodeURIComponent(id)}`, {
+    return request<{ success: boolean; liveSync?: LiveSyncResult }>(`/api/admin/episodes/${encodeURIComponent(id)}`, {
       method: 'PUT',
       body: JSON.stringify(episodeData),
     });
   },
 
   deleteEpisode: (id: string) => {
-    return request<{ success: boolean }>(`/api/admin/episodes/${encodeURIComponent(id)}`, {
+    return request<{ success: boolean; liveSync?: LiveSyncResult }>(`/api/admin/episodes/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
   },
@@ -284,21 +297,21 @@ export const adminApi = {
   },
 
   createGenre: (data: { name: string; slug?: string; description?: string }) => {
-    return request<{ success: boolean; id: string; name: string; slug: string }>('/api/admin/genres', {
+    return request<{ success: boolean; id: string; name: string; slug: string; liveSync?: LiveSyncResult }>('/api/admin/genres', {
       method: 'POST',
       body: JSON.stringify(data),
     });
   },
 
   updateGenre: (id: string, data: { name: string; slug?: string; description?: string }) => {
-    return request<{ success: boolean }>(`/api/admin/genres/${encodeURIComponent(id)}`, {
+    return request<{ success: boolean; liveSync?: LiveSyncResult }>(`/api/admin/genres/${encodeURIComponent(id)}`, {
       method: 'PUT',
       body: JSON.stringify(data),
     });
   },
 
   deleteGenre: (id: string) => {
-    return request<{ success: boolean }>(`/api/admin/genres/${encodeURIComponent(id)}`, {
+    return request<{ success: boolean; liveSync?: LiveSyncResult }>(`/api/admin/genres/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
   },
@@ -309,7 +322,7 @@ export const adminApi = {
   },
 
   updateSettings: (settings: Partial<SiteSettings>) => {
-    return request<{ success: boolean; message: string }>('/api/admin/settings', {
+    return request<{ success: boolean; message: string; liveSync?: LiveSyncResult }>('/api/admin/settings', {
       method: 'PUT',
       body: JSON.stringify(settings),
     });
@@ -328,7 +341,7 @@ export const adminApi = {
   uploadFile: (file: File) => {
     const formData = new FormData();
     formData.append('file', file);
-    return request<{ success: boolean; asset: MediaAsset; url: string; storageKey: string; source: string }>(
+    return request<{ success: boolean; asset: MediaAsset; url: string; storageKey: string; source: string; liveSync?: LiveSyncResult }>(
       '/api/admin/upload',
       {
         method: 'POST',
@@ -338,7 +351,7 @@ export const adminApi = {
   },
 
   registerExternalImage: (url: string, filename?: string) => {
-    return request<{ success: boolean; asset: MediaAsset; url: string; storageKey: string; source: string }>(
+    return request<{ success: boolean; asset: MediaAsset; url: string; storageKey: string; source: string; liveSync?: LiveSyncResult }>(
       '/api/admin/upload',
       {
         method: 'POST',
@@ -348,8 +361,23 @@ export const adminApi = {
   },
 
   deleteMedia: (id: string) => {
-    return request<{ success: boolean }>(`/api/admin/media/${encodeURIComponent(id)}`, {
+    return request<{ success: boolean; liveSync?: LiveSyncResult }>(`/api/admin/media/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
+  },
+
+  // Live Website Sync
+  getSyncStatus: () => {
+    return request<LiveSyncStatus>('/api/admin/sync-status');
+  },
+
+  syncAllToLive: () => {
+    return request<{
+      success: boolean;
+      syncedShows: number;
+      syncedSeasons: number;
+      syncedEpisodes: number;
+      liveSiteUrl: string;
+    }>('/api/admin/sync-all', { method: 'POST' });
   },
 };
