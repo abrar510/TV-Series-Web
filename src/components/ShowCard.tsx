@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Film, Star, Play } from 'lucide-react';
 import { TvShow } from '../types';
+import { SmartImage } from './SmartImage';
 
 interface ShowCardProps {
   show: TvShow;
@@ -9,8 +10,6 @@ interface ShowCardProps {
 }
 
 export const ShowCard: React.FC<ShowCardProps> = ({ show, onSelect, className = '' }) => {
-  const [imageError, setImageError] = useState(false);
-
   return (
     <div
       onClick={() => onSelect(show.slug)}
@@ -26,21 +25,19 @@ export const ShowCard: React.FC<ShowCardProps> = ({ show, onSelect, className = 
     >
       {/* Poster Image Container */}
       <div className="relative aspect-[3/4] w-full rounded-lg overflow-hidden bg-neutral-900 border border-neutral-800/80 shadow-md group-hover:border-neutral-700 transition-colors">
-        {show.poster_url && !imageError ? (
-          <img
-            src={show.poster_url}
-            alt={show.title}
-            loading="lazy"
-            referrerPolicy="no-referrer"
-            onError={() => setImageError(true)}
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-          />
-        ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-b from-neutral-800 to-neutral-950">
-            <Film className="w-8 h-8 text-neutral-600 mb-2" />
-            <span className="text-xs font-semibold text-neutral-300 line-clamp-2">{show.title}</span>
-          </div>
-        )}
+        <SmartImage
+          src={show.poster_url}
+          fallbackSrc={show.backdrop_url}
+          alt={show.title}
+          eager
+          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+          fallback={
+            <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-b from-neutral-800 to-neutral-950">
+              <Film className="w-8 h-8 text-neutral-600 mb-2" />
+              <span className="text-xs font-semibold text-neutral-300 line-clamp-2">{show.title}</span>
+            </div>
+          }
+        />
 
         {/* Hover quick play affordance icon */}
         <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">

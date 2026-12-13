@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { Genre, MediaAsset } from '../../types';
 import { adminApi } from '../../services/api';
 import { TrailerModal, extractYouTubeVideoId } from '../../components/TrailerModal';
+import { SmartImage } from '../../components/SmartImage';
+import { normalizeImageUrl } from '../../utils/mediaUrl';
 import {
   Save,
   ArrowLeft,
@@ -237,8 +239,8 @@ export const AdminShowEditor: React.FC<AdminShowEditorProps> = ({
       cast_members: castMembers.trim(),
       director: director.trim(),
       creator: creator.trim(),
-      poster_url: posterUrl.trim(),
-      backdrop_url: backdropUrl.trim(),
+      poster_url: normalizeImageUrl(posterUrl) || posterUrl.trim(),
+      backdrop_url: normalizeImageUrl(backdropUrl) || backdropUrl.trim(),
       youtube_trailer_id: youtubeTrailerId.trim(),
       seo_title: (seoTitle || title).trim(),
       seo_meta_description: (seoMetaDescription || overview).trim(),
@@ -559,19 +561,18 @@ export const AdminShowEditor: React.FC<AdminShowEditorProps> = ({
               {posterUrl.trim() ? (
                 <div className="flex items-start gap-3 pt-1">
                   <div className="w-24 aspect-[3/4] rounded-lg overflow-hidden border border-neutral-800 bg-neutral-950 shrink-0 flex items-center justify-center">
-                    {!posterPreviewError ? (
-                      <img
-                        src={posterUrl.trim()}
-                        alt="Poster preview"
-                        referrerPolicy="no-referrer"
-                        onError={() => setPosterPreviewError(true)}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <span className="text-[10px] text-rose-400 text-center px-2">
-                        Failed to load
-                      </span>
-                    )}
+                    <SmartImage
+                      src={posterUrl}
+                      alt="Poster preview"
+                      eager
+                      onStatusChange={(s) => setPosterPreviewError(s === 'error')}
+                      className="w-full h-full object-cover"
+                      fallback={
+                        <span className="text-[10px] text-rose-400 text-center px-2">
+                          Failed to load
+                        </span>
+                      }
+                    />
                   </div>
                   <div className="text-[11px] text-neutral-400 pt-1">
                     {posterPreviewError ? (
@@ -651,19 +652,18 @@ export const AdminShowEditor: React.FC<AdminShowEditorProps> = ({
               {backdropUrl.trim() ? (
                 <div className="space-y-1.5 pt-1">
                   <div className="w-44 aspect-video rounded-lg overflow-hidden border border-neutral-800 bg-neutral-950 flex items-center justify-center">
-                    {!backdropPreviewError ? (
-                      <img
-                        src={backdropUrl.trim()}
-                        alt="Backdrop preview"
-                        referrerPolicy="no-referrer"
-                        onError={() => setBackdropPreviewError(true)}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <span className="text-[10px] text-rose-400 text-center px-2">
-                        Failed to load
-                      </span>
-                    )}
+                    <SmartImage
+                      src={backdropUrl}
+                      alt="Backdrop preview"
+                      eager
+                      onStatusChange={(s) => setBackdropPreviewError(s === 'error')}
+                      className="w-full h-full object-cover"
+                      fallback={
+                        <span className="text-[10px] text-rose-400 text-center px-2">
+                          Failed to load
+                        </span>
+                      }
+                    />
                   </div>
                   {backdropPreviewError && (
                     <p className="text-[11px] text-rose-400">
@@ -984,10 +984,9 @@ export const AdminShowEditor: React.FC<AdminShowEditorProps> = ({
                   className="rounded-xl bg-neutral-950 border border-neutral-800 hover:border-rose-500 overflow-hidden text-left cursor-pointer transition-colors"
                 >
                   <div className="aspect-video bg-neutral-900 overflow-hidden">
-                    <img
+                    <SmartImage
                       src={asset.url}
                       alt={asset.filename}
-                      referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                     />
                   </div>
@@ -1017,24 +1016,24 @@ export const AdminShowEditor: React.FC<AdminShowEditorProps> = ({
             </div>
 
             <div className="relative h-48 bg-neutral-950">
-              {backdropUrl ? (
-                <img
-                  src={backdropUrl}
-                  alt={title}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover opacity-60"
-                />
-              ) : null}
+              <SmartImage
+                src={backdropUrl}
+                fallbackSrc={posterUrl}
+                alt={title}
+                eager
+                className="w-full h-full object-cover opacity-60"
+              />
               <div className="absolute inset-0 bg-gradient-to-t from-neutral-900 via-neutral-900/60 to-transparent" />
             </div>
 
             <div className="p-6 -mt-20 relative flex flex-col sm:flex-row gap-5">
-              {posterUrl && (
+              {(posterUrl || backdropUrl) && (
                 <div className="w-28 aspect-[3/4] rounded-lg overflow-hidden border border-neutral-700 bg-neutral-950 shrink-0 shadow-lg">
-                  <img
+                  <SmartImage
                     src={posterUrl}
+                    fallbackSrc={backdropUrl}
                     alt={title}
-                    referrerPolicy="no-referrer"
+                    eager
                     className="w-full h-full object-cover"
                   />
                 </div>

@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { TvShow, Season, Episode, VideoSource, MediaAsset } from '../../types';
 import { adminApi } from '../../services/api';
+import { SmartImage } from '../../components/SmartImage';
+import { normalizeImageUrl } from '../../utils/mediaUrl';
 import {
   FolderTree,
   PlusCircle,
@@ -309,7 +311,7 @@ export const AdminSeasonsEpisodes: React.FC = () => {
     const cleanedSources = episodeForm.video_sources.filter((s) => s.url.trim().length > 0);
     const payload = {
       ...episodeForm,
-      thumbnail_url: episodeForm.thumbnail_url.trim(),
+      thumbnail_url: normalizeImageUrl(episodeForm.thumbnail_url) || episodeForm.thumbnail_url.trim(),
       video_url: episodeForm.video_url.trim(),
       external_watch_link: episodeForm.external_watch_link.trim(),
       download_link: episodeForm.download_link.trim(),
@@ -570,11 +572,15 @@ export const AdminSeasonsEpisodes: React.FC = () => {
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       {ep.thumbnail_url ? (
-                        <img
+                        <SmartImage
                           src={ep.thumbnail_url}
                           alt={ep.title}
-                          referrerPolicy="no-referrer"
                           className="w-14 h-9 rounded object-cover border border-neutral-800 shrink-0"
+                          fallback={
+                            <span className="w-8 text-center font-mono font-bold text-xs text-neutral-500 shrink-0">
+                              E{String(ep.episode_number).padStart(2, '0')}
+                            </span>
+                          }
                         />
                       ) : (
                         <span className="w-8 text-center font-mono font-bold text-xs text-neutral-500 shrink-0">
@@ -963,10 +969,9 @@ export const AdminSeasonsEpisodes: React.FC = () => {
                         }}
                         className="rounded overflow-hidden border border-neutral-800 hover:border-rose-500 cursor-pointer aspect-video bg-neutral-900"
                       >
-                        <img
+                        <SmartImage
                           src={asset.url}
                           alt={asset.filename}
-                          referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
                         />
                       </button>
@@ -977,19 +982,18 @@ export const AdminSeasonsEpisodes: React.FC = () => {
                 {episodeForm.thumbnail_url.trim() && (
                   <div className="flex items-center gap-3 pt-1">
                     <div className="w-32 aspect-video rounded-lg overflow-hidden border border-neutral-800 bg-neutral-950 shrink-0 flex items-center justify-center">
-                      {!thumbPreviewError ? (
-                        <img
-                          src={episodeForm.thumbnail_url.trim()}
-                          alt="Episode thumbnail preview"
-                          referrerPolicy="no-referrer"
-                          onError={() => setThumbPreviewError(true)}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <span className="text-[10px] text-rose-400 text-center px-1">
-                          Invalid image
-                        </span>
-                      )}
+                      <SmartImage
+                        src={episodeForm.thumbnail_url}
+                        alt="Episode thumbnail preview"
+                        eager
+                        onStatusChange={(s) => setThumbPreviewError(s === 'error')}
+                        className="w-full h-full object-cover"
+                        fallback={
+                          <span className="text-[10px] text-rose-400 text-center px-1">
+                            Invalid image
+                          </span>
+                        }
+                      />
                     </div>
                     <span className="text-[11px] text-neutral-400">
                       {thumbPreviewError

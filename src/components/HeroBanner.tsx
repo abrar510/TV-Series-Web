@@ -1,6 +1,7 @@
 import React from 'react';
 import { Play, Info, Star } from 'lucide-react';
 import { TvShow } from '../types';
+import { SmartImage } from './SmartImage';
 
 interface HeroBannerProps {
   show: TvShow;
@@ -13,16 +14,14 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({ show, onSelect, onPlayTr
     <div className="relative w-full h-[520px] sm:h-[600px] lg:h-[680px] overflow-hidden bg-neutral-950">
       {/* Background Backdrop Image */}
       <div className="absolute inset-0">
-        {show.backdrop_url ? (
-          <img
-            src={show.backdrop_url}
-            alt={show.title}
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover object-center transform scale-105 transition-transform duration-1000"
-          />
-        ) : (
-          <div className="w-full h-full bg-gradient-to-r from-neutral-900 via-neutral-950 to-neutral-900" />
-        )}
+        <SmartImage
+          src={show.backdrop_url}
+          fallbackSrc={show.poster_url}
+          alt={show.title}
+          eager
+          className="w-full h-full object-cover object-center transform scale-105 transition-transform duration-1000"
+          fallback={<div className="w-full h-full bg-gradient-to-r from-neutral-900 via-neutral-950 to-neutral-900" />}
+        />
         {/* Cinematic Gradient Scrims */}
         <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-neutral-950/60 to-transparent" />
         <div className="absolute inset-0 bg-gradient-to-r from-neutral-950 via-neutral-950/80 to-transparent w-full md:w-3/4" />

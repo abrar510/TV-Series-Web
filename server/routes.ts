@@ -94,9 +94,57 @@ function isValidSameOrigin(req: Request): boolean {
   return true;
 }
 
+function normalizeMediaUrl(raw: unknown): string {
+  if (!raw || typeof raw !== 'string') return '';
+  let trimmed = raw.trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('javascript:') || lower.startsWith('vbscript:') || lower.startsWith('data:text/html')) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('/api/media/') || trimmed.startsWith('/src/assets/') || trimmed.startsWith('/assets/')) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('//')) {
+    trimmed = `https:${trimmed}`;
+  } else if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) && /^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(\/|$)/.test(trimmed)) {
+    trimmed = `https://${trimmed}`;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+
+    if (host === 'drive.google.com' || host === 'docs.google.com') {
+      const fileMatch = parsed.pathname.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) || parsed.pathname.match(/\/d\/([a-zA-Z0-9_-]+)/);
+      const id = fileMatch ? fileMatch[1] : parsed.searchParams.get('id');
+      if (id && /^[a-zA-Z0-9_-]{10,}$/.test(id)) {
+        return `https://lh3.googleusercontent.com/d/${id}`;
+      }
+    }
+
+    if (host === 'www.dropbox.com' || host === 'dropbox.com') {
+      parsed.searchParams.delete('dl');
+      parsed.searchParams.set('raw', '1');
+      return parsed.toString();
+    }
+
+    if (host === 'github.com') {
+      const ghMatch = parsed.pathname.match(/^\/([^/]+)\/([^/]+)\/blob\/(.+)$/);
+      if (ghMatch) {
+        return `https://raw.githubusercontent.com/${ghMatch[1]}/${ghMatch[2]}/${ghMatch[3]}`;
+      }
+    }
+
+    return parsed.toString();
+  } catch {
+    return trimmed;
+  }
+}
+
 function isSafeMediaUrl(url: unknown): boolean {
   if (!url || typeof url !== 'string') return true;
-  const trimmed = url.trim();
+  const trimmed = normalizeMediaUrl(url);
   if (!trimmed) return true;
   if (trimmed.startsWith('/api/media/') || trimmed.startsWith('/src/assets/') || trimmed.startsWith('/assets/')) {
     return !trimmed.includes('..');
@@ -409,7 +457,7 @@ async function handlePublicShowDetail(req: Request, res: Response) {
       const genreIds = genres.map((g) => g.id);
       related = queryAll(
         db,
-        `SELECT DISTINCT s.id, s.title, s.slug, s.release_year, s.imdb_rating, s.poster_url, s.status, s.seasons_count
+        `SELECT DISTINCT s.id, s.title, s.slug, s.release_year, s.imdb_rating, s.poster_url, s.backdrop_url, s.status, s.seasons_count
          FROM tv_shows s
          JOIN tv_show_genres tsg ON s.id = tsg.tv_show_id
          WHERE tsg.genre_id IN (${placeholders}) AND s.id != ? AND s.is_published = 1
@@ -537,7 +585,7 @@ router.get('/search', async (req: Request, res: Response) => {
     const term = `%${query}%`;
     const results = queryAll(
       db,
-      `SELECT s.id, s.title, s.slug, s.release_year, s.imdb_rating, s.poster_url, s.overview, s.status, s.seasons_count
+      `SELECT s.id, s.title, s.slug, s.release_year, s.imdb_rating, s.poster_url, s.backdrop_url, s.overview, s.status, s.seasons_count
        FROM tv_shows s
        WHERE s.is_published = 1 AND (s.title LIKE ? OR s.original_title LIKE ? OR s.cast_members LIKE ? OR s.overview LIKE ?)
        ORDER BY s.imdb_rating DESC, s.view_count DESC
@@ -957,7 +1005,7 @@ async function handleAdminShowsList(req: Request, res: Response) {
 
     const querySql = `
       SELECT id, title, slug, original_title, release_year, end_year, status, content_rating, imdb_rating,
-             seasons_count, episodes_count, poster_url, is_featured, is_trending, is_published,
+             seasons_count, episodes_count, poster_url, backdrop_url, is_featured, is_trending, is_published,
              view_count, created_at, updated_at
       FROM tv_shows
       ${whereSql}
@@ -1092,8 +1140,8 @@ async function handleAdminCreateShow(req: Request, res: Response) {
         String(body.cast_members || '').trim(),
         String(body.director || '').trim(),
         String(body.creator || '').trim(),
-        String(body.poster_url || '').trim(),
-        String(body.backdrop_url || '').trim(),
+        normalizeMediaUrl(body.poster_url),
+        normalizeMediaUrl(body.backdrop_url),
         String(body.youtube_trailer_id || '').trim(),
         String(body.seo_title || body.title).trim(),
         String(body.seo_meta_description || body.overview || '').trim(),
@@ -1190,8 +1238,8 @@ async function handleAdminUpdateShow(req: Request, res: Response) {
         String(body.cast_members || '').trim(),
         String(body.director || '').trim(),
         String(body.creator || '').trim(),
-        String(body.poster_url || '').trim(),
-        String(body.backdrop_url || '').trim(),
+        normalizeMediaUrl(body.poster_url),
+        normalizeMediaUrl(body.backdrop_url),
         String(body.youtube_trailer_id || '').trim(),
         String(body.seo_title || '').trim(),
         String(body.seo_meta_description || '').trim(),
@@ -1308,7 +1356,7 @@ router.post('/admin/seasons', requireAdmin, async (req: Request, res: Response) 
         sNum,
         String(title || `Season ${sNum}`).trim(),
         String(overview || '').trim(),
-        String(poster_url || '').trim(),
+        normalizeMediaUrl(poster_url),
         String(release_date || '').trim(),
         0,
         sNum,
@@ -1540,7 +1588,7 @@ router.post('/admin/episodes', requireAdmin, async (req: Request, res: Response)
         season.season_number,
         String(title || `Episode ${epNum}`).trim(),
         String(description || '').trim(),
-        String(thumbnail_url || '').trim(),
+        normalizeMediaUrl(thumbnail_url),
         String(release_date || '').trim(),
         Math.max(1, parseInt(runtime_minutes, 10) || 45),
         sourceType,
@@ -1635,7 +1683,7 @@ router.put('/admin/episodes/:id', requireAdmin, async (req: Request, res: Respon
         epNum,
         String(title || `Episode ${epNum}`).trim(),
         String(description || '').trim(),
-        String(thumbnail_url || '').trim(),
+        normalizeMediaUrl(thumbnail_url),
         String(release_date || '').trim(),
         Math.max(1, parseInt(runtime_minutes, 10) || 45),
         sourceType,
@@ -1873,7 +1921,7 @@ router.post('/admin/upload', requireAdmin, async (req: Request, res: Response) =
       const { url, filename, base64Data } = req.body || {};
 
       if (url && typeof url === 'string') {
-        const trimmedUrl = url.trim();
+        const trimmedUrl = normalizeMediaUrl(url);
         if (!isSafeExternalUrl(trimmedUrl)) {
           res.status(400).json({ error: 'Invalid external image URL. Only http:// and https:// URLs are allowed.' });
           return;

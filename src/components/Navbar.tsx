@@ -3,6 +3,7 @@ import { Search, Film, Shield, X, ArrowRight, Menu } from 'lucide-react';
 import { TvShow } from '../types';
 import { publicApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { SmartImage } from './SmartImage';
 
 interface NavbarProps {
   currentPath: string;
@@ -204,18 +205,18 @@ export const Navbar: React.FC<NavbarProps> = ({ currentPath, onNavigate, siteNam
                       }}
                       className="w-full flex items-center gap-3 p-2.5 rounded-lg hover:bg-neutral-800 transition-colors text-left cursor-pointer group"
                     >
-                      {show.poster_url ? (
-                        <img
-                          src={show.poster_url}
-                          alt={show.title}
-                          referrerPolicy="no-referrer"
-                          className="w-10 h-14 object-cover rounded bg-neutral-950 shrink-0"
-                        />
-                      ) : (
-                        <div className="w-10 h-14 rounded bg-neutral-950 flex items-center justify-center shrink-0 text-neutral-600">
-                          <Film className="w-5 h-5" />
-                        </div>
-                      )}
+                      <SmartImage
+                        src={show.poster_url}
+                        fallbackSrc={show.backdrop_url}
+                        alt={show.title}
+                        eager
+                        className="w-10 h-14 object-cover rounded bg-neutral-950 shrink-0"
+                        fallback={
+                          <div className="w-10 h-14 rounded bg-neutral-950 flex items-center justify-center shrink-0 text-neutral-600">
+                            <Film className="w-5 h-5" />
+                          </div>
+                        }
+                      />
                       <div className="flex-1 min-w-0">
                         <div className="text-sm font-semibold text-white group-hover:text-rose-400 truncate">
                           {show.title}

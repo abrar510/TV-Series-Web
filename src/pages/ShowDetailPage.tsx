@@ -3,6 +3,7 @@ import { TvShow, Episode, VideoSource } from '../types';
 import { publicApi } from '../services/api';
 import { TrailerModal, extractYouTubeVideoId } from '../components/TrailerModal';
 import { ShowCard } from '../components/ShowCard';
+import { SmartImage } from '../components/SmartImage';
 import {
   Star,
   Play,
@@ -175,16 +176,14 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
 
       {/* Backdrop Header with Scrim */}
       <div className="relative w-full h-[450px] sm:h-[550px] lg:h-[620px] bg-neutral-950 overflow-hidden">
-        {show.backdrop_url ? (
-          <img
-            src={show.backdrop_url}
-            alt={show.title}
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover object-top filter brightness-75"
-          />
-        ) : (
-          <div className="w-full h-full bg-gradient-to-b from-neutral-900 to-neutral-950" />
-        )}
+        <SmartImage
+          src={show.backdrop_url}
+          fallbackSrc={show.poster_url}
+          alt={show.title}
+          eager
+          className="w-full h-full object-cover object-top filter brightness-75"
+          fallback={<div className="w-full h-full bg-gradient-to-b from-neutral-900 to-neutral-950" />}
+        />
         <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-neutral-950/70 to-transparent" />
         <div className="absolute inset-0 bg-gradient-to-r from-neutral-950 via-neutral-950/60 to-transparent w-full md:w-2/3" />
       </div>
@@ -206,18 +205,18 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
           {/* Poster Column */}
           <div className="w-48 sm:w-64 md:w-72 shrink-0 mx-auto md:mx-0">
             <div className="aspect-[3/4] w-full rounded-xl overflow-hidden bg-neutral-900 border border-neutral-800 shadow-2xl">
-              {show.poster_url ? (
-                <img
-                  src={show.poster_url}
-                  alt={show.title}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-neutral-600">
-                  <Film className="w-12 h-12" />
-                </div>
-              )}
+              <SmartImage
+                src={show.poster_url}
+                fallbackSrc={show.backdrop_url}
+                alt={show.title}
+                eager
+                className="w-full h-full object-cover"
+                fallback={
+                  <div className="w-full h-full flex items-center justify-center text-neutral-600">
+                    <Film className="w-12 h-12" />
+                  </div>
+                }
+              />
             </div>
 
             {show.youtube_trailer_id && (
@@ -377,19 +376,17 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
                         sources.length > 0 ? 'cursor-pointer' : ''
                       }`}
                     >
-                      {ep.thumbnail_url || show.backdrop_url ? (
-                        <img
-                          src={ep.thumbnail_url || show.backdrop_url}
-                          alt={ep.title}
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover transition-transform group-hover:scale-105"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-neutral-700">
-                          <Film className="w-6 h-6" />
-                        </div>
-                      )}
+                      <SmartImage
+                        src={ep.thumbnail_url || show.backdrop_url}
+                        fallbackSrc={show.poster_url}
+                        alt={ep.title}
+                        className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                        fallback={
+                          <div className="w-full h-full flex items-center justify-center text-neutral-700">
+                            <Film className="w-6 h-6" />
+                          </div>
+                        }
+                      />
                       {sources.length > 0 && (
                         <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                           <div className="w-8 h-8 rounded-full bg-rose-600 text-white flex items-center justify-center">

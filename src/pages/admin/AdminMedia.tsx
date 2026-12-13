@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { adminApi } from '../../services/api';
 import { MediaAsset } from '../../types';
+import { SmartImage } from '../../components/SmartImage';
+import { normalizeImageUrl } from '../../utils/mediaUrl';
 import {
   Upload,
   Copy,
@@ -91,8 +93,9 @@ export const AdminMedia: React.FC = () => {
 
     setRegisteringUrl(true);
     try {
+      const normalized = normalizeImageUrl(externalUrl) || externalUrl.trim();
       const res = await adminApi.registerExternalImage(
-        externalUrl.trim(),
+        normalized,
         externalFilename.trim() || undefined
       );
       setExternalUrl('');
@@ -189,7 +192,8 @@ export const AdminMedia: React.FC = () => {
                 Image URL (HTTPS)
               </label>
               <input
-                type="url"
+                type="text"
+                inputMode="url"
                 required
                 value={externalUrl}
                 onChange={(e) => setExternalUrl(e.target.value)}
@@ -215,19 +219,18 @@ export const AdminMedia: React.FC = () => {
           {externalUrl.trim() && (
             <div className="flex items-center gap-4 pt-1">
               <div className="w-32 aspect-video rounded-lg overflow-hidden border border-neutral-800 bg-neutral-950 shrink-0 flex items-center justify-center">
-                {!previewError ? (
-                  <img
-                    src={externalUrl.trim()}
-                    alt="URL preview"
-                    referrerPolicy="no-referrer"
-                    onError={() => setPreviewError(true)}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <span className="text-[10px] text-rose-400 text-center px-2">
-                    Failed to load
-                  </span>
-                )}
+                <SmartImage
+                  src={externalUrl}
+                  alt="URL preview"
+                  eager
+                  onStatusChange={(s) => setPreviewError(s === 'error')}
+                  className="w-full h-full object-cover"
+                  fallback={
+                    <span className="text-[10px] text-rose-400 text-center px-2">
+                      Failed to load
+                    </span>
+                  }
+                />
               </div>
               <span className="text-[11px] text-neutral-400">
                 {previewError
@@ -297,11 +300,9 @@ export const AdminMedia: React.FC = () => {
                 className="rounded-xl bg-neutral-900/60 border border-neutral-800 overflow-hidden flex flex-col"
               >
                 <div className="aspect-video bg-neutral-950 overflow-hidden">
-                  <img
+                  <SmartImage
                     src={asset.url}
                     alt={asset.filename}
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
                 </div>

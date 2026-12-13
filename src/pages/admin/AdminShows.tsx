@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { TvShow } from '../../types';
 import { adminApi } from '../../services/api';
+import { SmartImage } from '../../components/SmartImage';
 import { PlusCircle, Search, Edit3, Trash2, ExternalLink, Film, AlertTriangle, AlertCircle } from 'lucide-react';
 
 interface AdminShowsProps {
@@ -148,18 +149,18 @@ export const AdminShows: React.FC<AdminShowsProps> = ({ onAddNew, onEditShow, on
                 {shows.map((show) => (
                   <tr key={show.id} className="hover:bg-neutral-900/50 transition-colors">
                     <td className="px-4 py-3">
-                      {show.poster_url ? (
-                        <img
-                          src={show.poster_url}
-                          alt={show.title}
-                          referrerPolicy="no-referrer"
-                          className="w-9 h-12 object-cover rounded bg-neutral-950 shrink-0"
-                        />
-                      ) : (
-                        <div className="w-9 h-12 rounded bg-neutral-950 flex items-center justify-center text-neutral-600">
-                          <Film className="w-4 h-4" />
-                        </div>
-                      )}
+                      <SmartImage
+                        src={show.poster_url}
+                        fallbackSrc={show.backdrop_url}
+                        alt={show.title}
+                        eager
+                        className="w-9 h-12 object-cover rounded bg-neutral-950 shrink-0"
+                        fallback={
+                          <div className="w-9 h-12 rounded bg-neutral-950 flex items-center justify-center text-neutral-600">
+                            <Film className="w-4 h-4" />
+                          </div>
+                        }
+                      />
                     </td>
                     <td className="px-4 py-3 max-w-xs">
                       <div className="font-semibold text-white truncate">{show.title}</div>

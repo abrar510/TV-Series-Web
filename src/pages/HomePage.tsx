@@ -5,6 +5,7 @@ import { HeroBanner } from '../components/HeroBanner';
 import { ShowCarousel } from '../components/ShowCarousel';
 import { TrailerModal } from '../components/TrailerModal';
 import { EmptyState } from '../components/EmptyState';
+import { SmartImage } from '../components/SmartImage';
 import { AlertCircle, Film, Play, Clock } from 'lucide-react';
 
 interface HomePageProps {
@@ -151,28 +152,24 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {recentEpisodes.map((ep) => {
-              const thumb = ep.thumbnail_url || ep.show_backdrop_url || ep.show_poster_url;
-              return (
+            {recentEpisodes.map((ep) => (
                 <button
                   key={ep.id}
                   onClick={() => onNavigate(`/tv-show/${ep.show_slug}`)}
                   className="group text-left rounded-xl bg-neutral-900/50 hover:bg-neutral-900 border border-neutral-800/80 hover:border-neutral-700 overflow-hidden transition-all cursor-pointer"
                 >
                   <div className="relative aspect-video w-full bg-neutral-950 overflow-hidden">
-                    {thumb ? (
-                      <img
-                        src={thumb}
-                        alt={`${ep.show_title} - ${ep.title}`}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-neutral-700">
-                        <Film className="w-7 h-7" />
-                      </div>
-                    )}
+                    <SmartImage
+                      src={ep.thumbnail_url || ep.show_backdrop_url}
+                      fallbackSrc={ep.show_poster_url}
+                      alt={`${ep.show_title} - ${ep.title}`}
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      fallback={
+                        <div className="w-full h-full flex items-center justify-center text-neutral-700">
+                          <Film className="w-7 h-7" />
+                        </div>
+                      }
+                    />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
                     <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between text-[11px] font-mono text-white">
                       <span className="font-semibold text-rose-400">
@@ -198,8 +195,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                     </div>
                   </div>
                 </button>
-              );
-            })}
+            ))}
           </div>
         </section>
       )}
