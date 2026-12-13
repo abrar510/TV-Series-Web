@@ -6,16 +6,36 @@ interface TrailerModalProps {
   onClose: () => void;
 }
 
-export const TrailerModal: React.FC<TrailerModalProps> = ({ youtubeId, onClose }) => {
-  if (!youtubeId) return null;
-
-  // Clean youtube ID if someone passed full url
-  let cleanId = youtubeId;
-  if (cleanId.includes('v=')) {
-    cleanId = cleanId.split('v=')[1].split('&')[0];
-  } else if (cleanId.includes('youtu.be/')) {
-    cleanId = cleanId.split('youtu.be/')[1].split('?')[0];
+export function extractYouTubeVideoId(input: string): string {
+  const trimmed = input.trim();
+  if (!trimmed) return '';
+  try {
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      const u = new URL(trimmed);
+      if (u.hostname.includes('youtu.be')) {
+        return u.pathname.replace(/^\/+/, '').split('/')[0] || '';
+      }
+      if (u.searchParams.get('v')) {
+        return u.searchParams.get('v') || '';
+      }
+      const pathMatch = u.pathname.match(/^\/(?:embed|shorts|live)\/([^/?#]+)/);
+      if (pathMatch) return pathMatch[1];
+    }
+  } catch {
+    // Fall back to raw ID parsing
   }
+  if (trimmed.includes('v=')) {
+    return trimmed.split('v=')[1].split('&')[0];
+  }
+  if (trimmed.includes('youtu.be/')) {
+    return trimmed.split('youtu.be/')[1].split('?')[0];
+  }
+  return trimmed;
+}
+
+export const TrailerModal: React.FC<TrailerModalProps> = ({ youtubeId, onClose }) => {
+  const cleanId = extractYouTubeVideoId(youtubeId).replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!cleanId) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/90 backdrop-blur-md animate-in fade-in duration-200">
@@ -26,6 +46,7 @@ export const TrailerModal: React.FC<TrailerModalProps> = ({ youtubeId, onClose }
             Official Trailer
           </span>
           <button
+            type="button"
             onClick={onClose}
             className="p-1 rounded-md text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer"
           >

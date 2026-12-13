@@ -44,7 +44,7 @@ export const AdminPassword: React.FC = () => {
       <div>
         <h1 className="text-2xl font-black text-white tracking-tight">Change Password</h1>
         <p className="text-xs text-neutral-400 mt-1">
-          Update your administrator credentials using bcrypt cryptographic hashing.
+          Update your administrator credentials using PBKDF2-SHA256 cryptographic hashing.
         </p>
       </div>
 

@@ -1,41 +1,41 @@
-import { TvShow, Genre, Season, Episode, DashboardStats, SiteSettings, AdminUser } from '../types';
+import {
+  TvShow,
+  Genre,
+  Season,
+  Episode,
+  RecentEpisode,
+  DashboardStats,
+  SiteSettings,
+  AdminUser,
+  MediaAsset,
+} from '../types';
 
-const TOKEN_KEY = 'spectra_admin_token';
+let memoryCsrfToken: string | null = null;
 
-export function getStoredToken(): string | null {
-  try {
-    return localStorage.getItem(TOKEN_KEY);
-  } catch {
-    return null;
-  }
+export function setCsrfToken(token: string | null): void {
+  memoryCsrfToken = token;
 }
 
-export function setStoredToken(token: string | null): void {
-  try {
-    if (token) {
-      localStorage.setItem(TOKEN_KEY, token);
-    } else {
-      localStorage.removeItem(TOKEN_KEY);
-    }
-  } catch {}
+export function getCsrfToken(): string | null {
+  return memoryCsrfToken;
 }
 
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const token = getStoredToken();
   const headers = new Headers(options.headers || {});
+  const method = (options.method || 'GET').toUpperCase();
 
   if (!headers.has('Content-Type') && !(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
 
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
+  if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS' && memoryCsrfToken) {
+    headers.set('X-CSRF-Token', memoryCsrfToken);
   }
 
   const res = await fetch(endpoint, {
     ...options,
     headers,
-    credentials: 'include' // transmit cookies
+    credentials: 'include',
   });
 
   const contentType = res.headers.get('content-type') || '';
@@ -44,7 +44,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     if (!res.ok) {
       throw new Error(text || `Server error (${res.status})`);
     }
-    throw new Error(`Backend response was not JSON. Please deploy the updated worker code to Cloudflare.`);
+    throw new Error('Unexpected non-JSON response from API.');
   }
 
   const data = await res.json();
@@ -60,22 +60,26 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 // -----------------------------------------------------------------------------
 
 export const publicApi = {
-  getShows: (params: {
-    page?: number;
-    limit?: number;
-    search?: string;
-    genre?: string;
-    status?: string;
-    sort?: string;
-    featured?: boolean;
-    trending?: boolean;
-  } = {}) => {
+  getShows: (
+    params: {
+      page?: number;
+      limit?: number;
+      search?: string;
+      genre?: string;
+      status?: string;
+      year?: number;
+      sort?: string;
+      featured?: boolean;
+      trending?: boolean;
+    } = {}
+  ) => {
     const sp = new URLSearchParams();
     if (params.page) sp.set('page', String(params.page));
     if (params.limit) sp.set('limit', String(params.limit));
     if (params.search) sp.set('search', params.search);
     if (params.genre) sp.set('genre', params.genre);
     if (params.status) sp.set('status', params.status);
+    if (params.year) sp.set('year', String(params.year));
     if (params.sort) sp.set('sort', params.sort);
     if (params.featured) sp.set('featured', 'true');
     if (params.trending) sp.set('trending', 'true');
@@ -102,6 +106,10 @@ export const publicApi = {
     return request<Episode[]>(`/api/shows/${encodeURIComponent(slug)}/episodes${q}`);
   },
 
+  getRecentEpisodes: (limit = 8) => {
+    return request<RecentEpisode[]>(`/api/episodes/recent?limit=${limit}`);
+  },
+
   getGenres: () => {
     return request<Genre[]>('/api/genres');
   },
@@ -112,7 +120,7 @@ export const publicApi = {
 
   getPublicSettings: () => {
     return request<SiteSettings>('/api/settings/public');
-  }
+  },
 };
 
 // -----------------------------------------------------------------------------
@@ -121,20 +129,27 @@ export const publicApi = {
 
 export const adminApi = {
   getSetupStatus: () => {
-    return request<{ needsSetup: boolean; adminCount: number }>('/api/admin/setup-status');
+    return request<{ needsSetup: boolean; adminCount: number; setupSecretConfigured: boolean }>(
+      '/api/admin/setup-status'
+    );
   },
 
-  setupInitialAdmin: (data: { email: string; password: string; display_name: string }) => {
-    return request<{ success: boolean; token: string; user: AdminUser }>('/api/admin/setup', {
+  setupInitialAdmin: (data: {
+    setupSecret: string;
+    email: string;
+    password: string;
+    display_name: string;
+  }) => {
+    return request<{ success: boolean; csrfToken: string; user: AdminUser }>('/api/admin/setup', {
       method: 'POST',
-      body: JSON.stringify(data)
+      body: JSON.stringify(data),
     });
   },
 
   login: (credentials: { email: string; password: string }) => {
-    return request<{ success: boolean; token: string; user: AdminUser }>('/api/admin/login', {
+    return request<{ success: boolean; csrfToken: string; user: AdminUser }>('/api/admin/login', {
       method: 'POST',
-      body: JSON.stringify(credentials)
+      body: JSON.stringify(credentials),
     });
   },
 
@@ -143,13 +158,13 @@ export const adminApi = {
   },
 
   getMe: () => {
-    return request<{ user: AdminUser }>('/api/admin/me');
+    return request<{ user: AdminUser; csrfToken: string }>('/api/admin/me');
   },
 
   changePassword: (data: { currentPassword: string; newPassword: string }) => {
     return request<{ success: boolean; message: string }>('/api/admin/change-password', {
       method: 'POST',
-      body: JSON.stringify(data)
+      body: JSON.stringify(data),
     });
   },
 
@@ -157,7 +172,9 @@ export const adminApi = {
     return request<DashboardStats>('/api/admin/stats');
   },
 
-  getShows: (params: { page?: number; limit?: number; search?: string; status?: string; publication?: string } = {}) => {
+  getShows: (
+    params: { page?: number; limit?: number; search?: string; status?: string; publication?: string } = {}
+  ) => {
     const sp = new URLSearchParams();
     if (params.page) sp.set('page', String(params.page));
     if (params.limit) sp.set('limit', String(params.limit));
@@ -181,20 +198,23 @@ export const adminApi = {
   createShow: (showData: any) => {
     return request<{ success: boolean; id: string; slug: string }>('/api/admin/shows', {
       method: 'POST',
-      body: JSON.stringify(showData)
+      body: JSON.stringify(showData),
     });
   },
 
   updateShow: (id: string, showData: any) => {
-    return request<{ success: boolean; id: string; slug: string }>(`/api/admin/shows/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      body: JSON.stringify(showData)
-    });
+    return request<{ success: boolean; id: string; slug: string }>(
+      `/api/admin/shows/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(showData),
+      }
+    );
   },
 
   deleteShow: (id: string) => {
     return request<{ success: boolean }>(`/api/admin/shows/${encodeURIComponent(id)}`, {
-      method: 'DELETE'
+      method: 'DELETE',
     });
   },
 
@@ -206,20 +226,20 @@ export const adminApi = {
   createSeason: (seasonData: any) => {
     return request<{ success: boolean; id: string }>('/api/admin/seasons', {
       method: 'POST',
-      body: JSON.stringify(seasonData)
+      body: JSON.stringify(seasonData),
     });
   },
 
   updateSeason: (id: string, seasonData: any) => {
     return request<{ success: boolean }>(`/api/admin/seasons/${encodeURIComponent(id)}`, {
       method: 'PUT',
-      body: JSON.stringify(seasonData)
+      body: JSON.stringify(seasonData),
     });
   },
 
   deleteSeason: (id: string) => {
     return request<{ success: boolean }>(`/api/admin/seasons/${encodeURIComponent(id)}`, {
-      method: 'DELETE'
+      method: 'DELETE',
     });
   },
 
@@ -228,23 +248,33 @@ export const adminApi = {
     return request<Episode[]>(`/api/admin/seasons/${encodeURIComponent(seasonId)}/episodes`);
   },
 
+  reorderEpisodes: (seasonId: string, orderedIds: string[]) => {
+    return request<{ success: boolean }>(
+      `/api/admin/seasons/${encodeURIComponent(seasonId)}/episodes/reorder`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ orderedIds }),
+      }
+    );
+  },
+
   createEpisode: (episodeData: any) => {
     return request<{ success: boolean; id: string }>('/api/admin/episodes', {
       method: 'POST',
-      body: JSON.stringify(episodeData)
+      body: JSON.stringify(episodeData),
     });
   },
 
   updateEpisode: (id: string, episodeData: any) => {
     return request<{ success: boolean }>(`/api/admin/episodes/${encodeURIComponent(id)}`, {
       method: 'PUT',
-      body: JSON.stringify(episodeData)
+      body: JSON.stringify(episodeData),
     });
   },
 
   deleteEpisode: (id: string) => {
     return request<{ success: boolean }>(`/api/admin/episodes/${encodeURIComponent(id)}`, {
-      method: 'DELETE'
+      method: 'DELETE',
     });
   },
 
@@ -256,13 +286,20 @@ export const adminApi = {
   createGenre: (data: { name: string; slug?: string; description?: string }) => {
     return request<{ success: boolean; id: string; name: string; slug: string }>('/api/admin/genres', {
       method: 'POST',
-      body: JSON.stringify(data)
+      body: JSON.stringify(data),
+    });
+  },
+
+  updateGenre: (id: string, data: { name: string; slug?: string; description?: string }) => {
+    return request<{ success: boolean }>(`/api/admin/genres/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
     });
   },
 
   deleteGenre: (id: string) => {
     return request<{ success: boolean }>(`/api/admin/genres/${encodeURIComponent(id)}`, {
-      method: 'DELETE'
+      method: 'DELETE',
     });
   },
 
@@ -274,22 +311,45 @@ export const adminApi = {
   updateSettings: (settings: Partial<SiteSettings>) => {
     return request<{ success: boolean; message: string }>('/api/admin/settings', {
       method: 'PUT',
-      body: JSON.stringify(settings)
+      body: JSON.stringify(settings),
     });
   },
 
-  // Media
-  uploadImage: (payload: { url?: string; base64Data?: string; filename?: string }) => {
-    return request<{ success: boolean; url: string; storageKey?: string; source?: string }>('/api/admin/upload', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
+  // Media Library & Uploads
+  getMedia: () => {
+    return request<{
+      assets: MediaAsset[];
+      r2Configured: boolean;
+      storageMode: string;
+      maxUploadMb: number;
+    }>('/api/admin/media');
   },
 
-  // Demo Seeder
-  seedDemo: () => {
-    return request<{ success: boolean; message: string }>('/api/admin/seed-demo', {
-      method: 'POST'
+  uploadFile: (file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return request<{ success: boolean; asset: MediaAsset; url: string; storageKey: string; source: string }>(
+      '/api/admin/upload',
+      {
+        method: 'POST',
+        body: formData,
+      }
+    );
+  },
+
+  registerExternalImage: (url: string, filename?: string) => {
+    return request<{ success: boolean; asset: MediaAsset; url: string; storageKey: string; source: string }>(
+      '/api/admin/upload',
+      {
+        method: 'POST',
+        body: JSON.stringify({ url, filename }),
+      }
+    );
+  },
+
+  deleteMedia: (id: string) => {
+    return request<{ success: boolean }>(`/api/admin/media/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
     });
-  }
+  },
 };

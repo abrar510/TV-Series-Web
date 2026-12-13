@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { TvShow, Season, Episode } from '../../types';
+import { TvShow, Season, Episode, VideoSource, MediaAsset } from '../../types';
 import { adminApi } from '../../services/api';
 import {
   FolderTree,
@@ -7,14 +7,14 @@ import {
   PlaySquare,
   Edit2,
   Trash2,
-  Save,
-  Check,
   AlertCircle,
   Film,
-  Clock,
-  ExternalLink,
-  ChevronRight,
-  Eye
+  Upload,
+  ChevronUp,
+  ChevronDown,
+  Plus,
+  X,
+  Image as ImageIcon,
 } from 'lucide-react';
 
 export const AdminSeasonsEpisodes: React.FC = () => {
@@ -23,7 +23,10 @@ export const AdminSeasonsEpisodes: React.FC = () => {
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [selectedSeasonId, setSelectedSeasonId] = useState<string>('');
   const [episodes, setEpisodes] = useState<Episode[]>([]);
+  const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
+  const [r2Configured, setR2Configured] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [pageError, setPageError] = useState<string | null>(null);
 
   // Season Modal / Form
   const [showSeasonModal, setShowSeasonModal] = useState(false);
@@ -33,12 +36,15 @@ export const AdminSeasonsEpisodes: React.FC = () => {
     title: '',
     overview: '',
     release_date: '',
-    is_published: true
+    is_published: true,
   });
 
   // Episode Modal / Form
   const [showEpisodeModal, setShowEpisodeModal] = useState(false);
+  const [showThumbPicker, setShowThumbPicker] = useState(false);
+  const [thumbPreviewError, setThumbPreviewError] = useState(false);
   const [editingEpisode, setEditingEpisode] = useState<Episode | null>(null);
+  const [uploadingThumb, setUploadingThumb] = useState(false);
   const [episodeForm, setEpisodeForm] = useState({
     episode_number: 1,
     title: '',
@@ -46,28 +52,48 @@ export const AdminSeasonsEpisodes: React.FC = () => {
     thumbnail_url: '',
     release_date: '',
     runtime_minutes: 45,
-    video_source_type: 'embed',
+    language: 'English',
+    quality: '1080p',
+    video_source_type: 'embed' as 'embed' | 'youtube' | 'hls' | 'direct',
     video_url: '',
     external_watch_link: '',
     download_link: '',
-    is_published: true
+    video_sources: [] as VideoSource[],
+    is_published: true,
   });
 
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Delete Confirmation Modal
+  const [deleteConfirm, setDeleteConfirm] = useState<{
+    type: 'season' | 'episode';
+    id: string;
+    label: string;
+  } | null>(null);
 
-  // Load shows on start
+  const [saving, setSaving] = useState(false);
+  const [reordering, setReordering] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
+
+  // Load shows & media library on start
   useEffect(() => {
-    adminApi.getShows({ limit: 100 })
-      .then((res) => {
-        setShows(res.shows);
-        if (res.shows.length > 0) {
-          setSelectedShowId(res.shows[0].id);
+    Promise.all([
+      adminApi.getShows({ limit: 100 }),
+      adminApi.getMedia().catch(() => ({ assets: [], r2Configured: false })),
+    ])
+      .then(([showsRes, mediaRes]) => {
+        setShows(showsRes.shows);
+        if (showsRes.shows.length > 0) {
+          setSelectedShowId(showsRes.shows[0].id);
         }
+        setMediaAssets(mediaRes.assets || []);
+        setR2Configured(Boolean(mediaRes.r2Configured));
       })
-      .catch(console.error)
+      .catch((err) => setPageError(err?.message || 'Failed to load TV series'))
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    setThumbPreviewError(false);
+  }, [episodeForm.thumbnail_url]);
 
   // When selectedShowId changes, load seasons
   useEffect(() => {
@@ -77,17 +103,20 @@ export const AdminSeasonsEpisodes: React.FC = () => {
       return;
     }
 
-    adminApi.getSeasonsForShow(selectedShowId)
+    adminApi
+      .getSeasonsForShow(selectedShowId)
       .then((data) => {
         setSeasons(data);
         if (data.length > 0) {
-          setSelectedSeasonId(data[0].id);
+          setSelectedSeasonId((prev) =>
+            data.some((s) => s.id === prev) ? prev : data[0].id
+          );
         } else {
           setSelectedSeasonId('');
           setEpisodes([]);
         }
       })
-      .catch(console.error);
+      .catch((err) => setPageError(err?.message || 'Failed to load seasons'));
   }, [selectedShowId]);
 
   // When selectedSeasonId changes, load episodes
@@ -97,10 +126,21 @@ export const AdminSeasonsEpisodes: React.FC = () => {
       return;
     }
 
-    adminApi.getEpisodesForSeason(selectedSeasonId)
+    adminApi
+      .getEpisodesForSeason(selectedSeasonId)
       .then(setEpisodes)
-      .catch(console.error);
+      .catch((err) => setPageError(err?.message || 'Failed to load episodes'));
   }, [selectedSeasonId]);
+
+  const refreshCounts = async () => {
+    if (!selectedShowId) return;
+    const [seasonsData, showsData] = await Promise.all([
+      adminApi.getSeasonsForShow(selectedShowId),
+      adminApi.getShows({ limit: 100 }),
+    ]);
+    setSeasons(seasonsData);
+    setShows(showsData.shows);
+  };
 
   // --- Season Actions ---
   const handleOpenAddSeason = () => {
@@ -111,9 +151,9 @@ export const AdminSeasonsEpisodes: React.FC = () => {
       title: `Season ${nextNum}`,
       overview: '',
       release_date: '',
-      is_published: true
+      is_published: true,
     });
-    setError(null);
+    setModalError(null);
     setShowSeasonModal(true);
   };
 
@@ -124,9 +164,9 @@ export const AdminSeasonsEpisodes: React.FC = () => {
       title: s.title,
       overview: s.overview || '',
       release_date: s.release_date || '',
-      is_published: Boolean(s.is_published)
+      is_published: Boolean(s.is_published),
     });
-    setError(null);
+    setModalError(null);
     setShowSeasonModal(true);
   };
 
@@ -134,43 +174,30 @@ export const AdminSeasonsEpisodes: React.FC = () => {
     e.preventDefault();
     if (!selectedShowId) return;
     setSaving(true);
-    setError(null);
+    setModalError(null);
 
     try {
       if (editingSeason) {
         await adminApi.updateSeason(editingSeason.id, {
           ...seasonForm,
-          tv_show_id: selectedShowId
+          tv_show_id: selectedShowId,
         });
       } else {
-        await adminApi.createSeason({
+        const created = await adminApi.createSeason({
           ...seasonForm,
-          tv_show_id: selectedShowId
+          tv_show_id: selectedShowId,
         });
+        if (created.id) {
+          setSelectedSeasonId(created.id);
+        }
       }
 
-      // Reload seasons
-      const updated = await adminApi.getSeasonsForShow(selectedShowId);
-      setSeasons(updated);
+      await refreshCounts();
       setShowSeasonModal(false);
     } catch (err: any) {
-      setError(err.message || 'Failed to save season');
+      setModalError(err?.message || 'Failed to save season');
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleDeleteSeason = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this season and all its episodes?')) return;
-    try {
-      await adminApi.deleteSeason(id);
-      const updated = await adminApi.getSeasonsForShow(selectedShowId);
-      setSeasons(updated);
-      if (selectedSeasonId === id) {
-        setSelectedSeasonId(updated.length > 0 ? updated[0].id : '');
-      }
-    } catch (err: any) {
-      alert(`Failed to delete season: ${err.message}`);
     }
   };
 
@@ -185,13 +212,16 @@ export const AdminSeasonsEpisodes: React.FC = () => {
       thumbnail_url: '',
       release_date: '',
       runtime_minutes: 45,
+      language: 'English',
+      quality: '1080p',
       video_source_type: 'embed',
       video_url: '',
       external_watch_link: '',
       download_link: '',
-      is_published: true
+      video_sources: [],
+      is_published: true,
     });
-    setError(null);
+    setModalError(null);
     setShowEpisodeModal(true);
   };
 
@@ -204,53 +234,165 @@ export const AdminSeasonsEpisodes: React.FC = () => {
       thumbnail_url: ep.thumbnail_url || '',
       release_date: ep.release_date || '',
       runtime_minutes: ep.runtime_minutes || 45,
+      language: ep.language || 'English',
+      quality: ep.quality || '1080p',
       video_source_type: ep.video_source_type || 'embed',
       video_url: ep.video_url || '',
       external_watch_link: ep.external_watch_link || '',
       download_link: ep.download_link || '',
-      is_published: Boolean(ep.is_published)
+      video_sources: Array.isArray(ep.video_sources) ? ep.video_sources : [],
+      is_published: Boolean(ep.is_published),
     });
-    setError(null);
+    setModalError(null);
     setShowEpisodeModal(true);
+  };
+
+  const handleThumbUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setModalError(null);
+    if (file.size > 5 * 1024 * 1024) {
+      setModalError('Thumbnail file exceeds 5MB limit.');
+      return;
+    }
+
+    setUploadingThumb(true);
+    try {
+      const res = await adminApi.uploadFile(file);
+      setEpisodeForm((prev) => ({ ...prev, thumbnail_url: res.url }));
+      setMediaAssets((prev) => [res.asset, ...prev]);
+    } catch (err: any) {
+      setModalError(err?.message || 'Thumbnail upload failed. Paste an HTTPS image URL instead.');
+    } finally {
+      setUploadingThumb(false);
+    }
+  };
+
+  const handleAddSource = () => {
+    setEpisodeForm((prev) => ({
+      ...prev,
+      video_sources: [
+        ...prev.video_sources,
+        {
+          label: `Server ${prev.video_sources.length + 2}`,
+          type: 'embed',
+          url: '',
+        },
+      ],
+    }));
+  };
+
+  const handleUpdateSource = (index: number, patch: Partial<VideoSource>) => {
+    setEpisodeForm((prev) => ({
+      ...prev,
+      video_sources: prev.video_sources.map((src, idx) =>
+        idx === index ? { ...src, ...patch } : src
+      ),
+    }));
+  };
+
+  const handleRemoveSource = (index: number) => {
+    setEpisodeForm((prev) => ({
+      ...prev,
+      video_sources: prev.video_sources.filter((_, idx) => idx !== index),
+    }));
   };
 
   const handleSaveEpisode = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSeasonId) return;
     setSaving(true);
-    setError(null);
+    setModalError(null);
+
+    const cleanedSources = episodeForm.video_sources.filter((s) => s.url.trim().length > 0);
+    const payload = {
+      ...episodeForm,
+      thumbnail_url: episodeForm.thumbnail_url.trim(),
+      video_url: episodeForm.video_url.trim(),
+      external_watch_link: episodeForm.external_watch_link.trim(),
+      download_link: episodeForm.download_link.trim(),
+      video_sources: cleanedSources,
+      season_id: selectedSeasonId,
+    };
 
     try {
       if (editingEpisode) {
-        await adminApi.updateEpisode(editingEpisode.id, {
-          ...episodeForm,
-          season_id: selectedSeasonId
-        });
+        await adminApi.updateEpisode(editingEpisode.id, payload);
       } else {
-        await adminApi.createEpisode({
-          ...episodeForm,
-          season_id: selectedSeasonId
-        });
+        await adminApi.createEpisode(payload);
       }
 
-      const updated = await adminApi.getEpisodesForSeason(selectedSeasonId);
-      setEpisodes(updated);
+      const [updatedEps] = await Promise.all([
+        adminApi.getEpisodesForSeason(selectedSeasonId),
+        refreshCounts(),
+      ]);
+      setEpisodes(updatedEps);
       setShowEpisodeModal(false);
     } catch (err: any) {
-      setError(err.message || 'Failed to save episode');
+      setModalError(err?.message || 'Failed to save episode');
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDeleteEpisode = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this episode?')) return;
+  const handleMoveEpisode = async (index: number, direction: 'up' | 'down') => {
+    if (!selectedSeasonId || reordering) return;
+    const targetIndex = direction === 'up' ? index - 1 : index + 1;
+    if (targetIndex < 0 || targetIndex >= episodes.length) return;
+
+    const nextEpisodes = [...episodes];
+    const [moved] = nextEpisodes.splice(index, 1);
+    nextEpisodes.splice(targetIndex, 0, moved);
+    setEpisodes(nextEpisodes);
+    setReordering(true);
+    setPageError(null);
+
     try {
-      await adminApi.deleteEpisode(id);
-      const updated = await adminApi.getEpisodesForSeason(selectedSeasonId);
-      setEpisodes(updated);
+      await adminApi.reorderEpisodes(
+        selectedSeasonId,
+        nextEpisodes.map((ep) => ep.id)
+      );
+      const refreshed = await adminApi.getEpisodesForSeason(selectedSeasonId);
+      setEpisodes(refreshed);
     } catch (err: any) {
-      alert(`Failed to delete episode: ${err.message}`);
+      setPageError(err?.message || 'Failed to reorder episodes');
+      const reverted = await adminApi.getEpisodesForSeason(selectedSeasonId);
+      setEpisodes(reverted);
+    } finally {
+      setReordering(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteConfirm) return;
+    setSaving(true);
+    setPageError(null);
+
+    try {
+      if (deleteConfirm.type === 'season') {
+        await adminApi.deleteSeason(deleteConfirm.id);
+        const updatedSeasons = await adminApi.getSeasonsForShow(selectedShowId);
+        setSeasons(updatedSeasons);
+        if (selectedSeasonId === deleteConfirm.id) {
+          setSelectedSeasonId(updatedSeasons.length > 0 ? updatedSeasons[0].id : '');
+        }
+        await refreshCounts();
+      } else {
+        await adminApi.deleteEpisode(deleteConfirm.id);
+        const [updatedEps] = await Promise.all([
+          adminApi.getEpisodesForSeason(selectedSeasonId),
+          refreshCounts(),
+        ]);
+        setEpisodes(updatedEps);
+      }
+      setDeleteConfirm(null);
+    } catch (err: any) {
+      setPageError(err?.message || `Failed to delete ${deleteConfirm.type}`);
+      setDeleteConfirm(null);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -269,18 +411,25 @@ export const AdminSeasonsEpisodes: React.FC = () => {
     <div className="space-y-6">
       {/* Title */}
       <div>
-        <h1 className="text-2xl font-black text-white tracking-tight">Seasons &amp; Episodes Registry</h1>
+        <h1 className="text-2xl font-black text-white tracking-tight">Seasons &amp; Episodes</h1>
         <p className="text-xs text-neutral-400 mt-1">
-          Hierarchical season structure, streaming embed sources, and episode metadata.
+          Manage season release dates, HTTPS episode thumbnail URLs, external video &amp; download links, quality tags, and playback order.
         </p>
       </div>
+
+      {pageError && (
+        <div className="p-3.5 rounded-lg bg-rose-950/60 border border-rose-800 text-xs text-rose-200 flex items-start gap-2.5">
+          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+          <div>{pageError}</div>
+        </div>
+      )}
 
       {/* Select TV Show Bar */}
       <div className="p-4 rounded-xl bg-neutral-900/60 border border-neutral-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <Film className="w-5 h-5 text-rose-500 shrink-0" />
           <div>
-            <label className="text-xs text-neutral-400 block font-medium">Select TV Show:</label>
+            <label className="text-xs text-neutral-400 block font-medium">Select TV Series:</label>
             <select
               value={selectedShowId}
               onChange={(e) => setSelectedShowId(e.target.value)}
@@ -310,7 +459,6 @@ export const AdminSeasonsEpisodes: React.FC = () => {
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          
           {/* Left Column: Seasons List */}
           <div className="space-y-4">
             <div className="flex items-center justify-between">
@@ -319,6 +467,7 @@ export const AdminSeasonsEpisodes: React.FC = () => {
                 <span>Seasons</span>
               </h3>
               <button
+                type="button"
                 onClick={handleOpenAddSeason}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-neutral-200 border border-neutral-800 text-xs font-semibold transition-colors cursor-pointer"
               >
@@ -351,20 +500,29 @@ export const AdminSeasonsEpisodes: React.FC = () => {
                       </div>
                       <div className="text-[11px] text-neutral-400 font-mono mt-0.5">
                         {s.episode_count} episodes
+                        {s.release_date ? ` · ${s.release_date}` : ''}
                       </div>
                     </div>
 
                     <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                       <button
+                        type="button"
                         onClick={() => handleOpenEditSeason(s)}
-                        className="p-1 text-neutral-400 hover:text-white"
+                        className="p-1 text-neutral-400 hover:text-white cursor-pointer"
                         title="Edit season"
                       >
                         <Edit2 className="w-3.5 h-3.5" />
                       </button>
                       <button
-                        onClick={() => handleDeleteSeason(s.id)}
-                        className="p-1 text-neutral-400 hover:text-rose-400"
+                        type="button"
+                        onClick={() =>
+                          setDeleteConfirm({
+                            type: 'season',
+                            id: s.id,
+                            label: s.title,
+                          })
+                        }
+                        className="p-1 text-neutral-400 hover:text-rose-400 cursor-pointer"
                         title="Delete season"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -375,7 +533,7 @@ export const AdminSeasonsEpisodes: React.FC = () => {
               })}
 
               {seasons.length === 0 && (
-                <div className="p-8 text-center text-xs text-neutral-500 bg-neutral-900/20 rounded-xl border border-neutral-850">
+                <div className="p-8 text-center text-xs text-neutral-500 bg-neutral-900/20 rounded-xl border border-neutral-800">
                   No seasons configured. Click <strong>Add Season</strong> above.
                 </div>
               )}
@@ -385,17 +543,14 @@ export const AdminSeasonsEpisodes: React.FC = () => {
           {/* Right Column: Episodes in Selected Season */}
           <div className="lg:col-span-2 space-y-4">
             <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                  <PlaySquare className="w-4 h-4 text-rose-500" />
-                  <span>
-                    Episodes {currentSeason ? `for ${currentSeason.title}` : ''}
-                  </span>
-                </h3>
-              </div>
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <PlaySquare className="w-4 h-4 text-rose-500" />
+                <span>Episodes {currentSeason ? `for ${currentSeason.title}` : ''}</span>
+              </h3>
 
               {selectedSeasonId && (
                 <button
+                  type="button"
                   onClick={handleOpenAddEpisode}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors cursor-pointer shadow-sm"
                 >
@@ -406,48 +561,94 @@ export const AdminSeasonsEpisodes: React.FC = () => {
             </div>
 
             <div className="space-y-2.5">
-              {episodes.map((ep) => (
-                <div
-                  key={ep.id}
-                  className="p-3.5 rounded-xl bg-neutral-900/40 border border-neutral-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 hover:bg-neutral-900/70 transition-colors"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="w-7 text-center font-mono font-bold text-xs text-neutral-500">
-                      E{String(ep.episode_number).padStart(2, '0')}
-                    </span>
-                    <div>
-                      <div className="text-xs font-bold text-white flex items-center gap-2">
-                        <span>{ep.title}</span>
-                        {!ep.is_published && (
-                          <span className="text-[10px] text-amber-400 font-mono font-normal">
-                            (Draft)
+              {episodes.map((ep, idx) => {
+                const extraCount = Array.isArray(ep.video_sources) ? ep.video_sources.length : 0;
+                return (
+                  <div
+                    key={ep.id}
+                    className="p-3.5 rounded-xl bg-neutral-900/40 border border-neutral-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 hover:bg-neutral-900/70 transition-colors"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      {ep.thumbnail_url ? (
+                        <img
+                          src={ep.thumbnail_url}
+                          alt={ep.title}
+                          referrerPolicy="no-referrer"
+                          className="w-14 h-9 rounded object-cover border border-neutral-800 shrink-0"
+                        />
+                      ) : (
+                        <span className="w-8 text-center font-mono font-bold text-xs text-neutral-500 shrink-0">
+                          E{String(ep.episode_number).padStart(2, '0')}
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white flex items-center gap-2">
+                          <span className="text-neutral-500 font-mono">
+                            E{String(ep.episode_number).padStart(2, '0')}
                           </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-neutral-400 font-mono mt-0.5">
-                        {ep.runtime_minutes} mins {ep.video_url ? '· Stream URL Linked' : '· No embed URL'}
+                          <span className="truncate">{ep.title}</span>
+                          {!ep.is_published && (
+                            <span className="text-[10px] text-amber-400 font-mono font-normal">
+                              (Draft)
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-neutral-400 font-mono mt-0.5 truncate">
+                          {ep.runtime_minutes}m · {ep.quality || '1080p'} · {ep.language || 'English'}
+                          {ep.video_url
+                            ? ` · ${1 + extraCount} stream${extraCount > 0 ? 's' : ''}`
+                            : extraCount > 0
+                            ? ` · ${extraCount} stream${extraCount > 1 ? 's' : ''}`
+                            : ' · No stream'}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="flex items-center gap-2 self-end sm:self-auto">
-                    <button
-                      onClick={() => handleOpenEditEpisode(ep)}
-                      className="p-1.5 text-neutral-400 hover:text-white hover:bg-neutral-800 rounded transition-colors cursor-pointer"
-                      title="Edit episode"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      onClick={() => handleDeleteEpisode(ep.id)}
-                      className="p-1.5 text-neutral-400 hover:text-rose-400 hover:bg-neutral-800 rounded transition-colors cursor-pointer"
-                      title="Delete episode"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1 self-end sm:self-auto shrink-0">
+                      <button
+                        type="button"
+                        disabled={idx === 0 || reordering}
+                        onClick={() => handleMoveEpisode(idx, 'up')}
+                        className="p-1.5 text-neutral-400 hover:text-white hover:bg-neutral-800 rounded transition-colors cursor-pointer disabled:opacity-30"
+                        title="Move up"
+                      >
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === episodes.length - 1 || reordering}
+                        onClick={() => handleMoveEpisode(idx, 'down')}
+                        className="p-1.5 text-neutral-400 hover:text-white hover:bg-neutral-800 rounded transition-colors cursor-pointer disabled:opacity-30"
+                        title="Move down"
+                      >
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditEpisode(ep)}
+                        className="p-1.5 text-neutral-400 hover:text-white hover:bg-neutral-800 rounded transition-colors cursor-pointer"
+                        title="Edit episode"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteConfirm({
+                            type: 'episode',
+                            id: ep.id,
+                            label: `E${ep.episode_number}: ${ep.title}`,
+                          })
+                        }
+                        className="p-1.5 text-neutral-400 hover:text-rose-400 hover:bg-neutral-800 rounded transition-colors cursor-pointer"
+                        title="Delete episode"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
 
               {selectedSeasonId && episodes.length === 0 && (
                 <div className="p-8 text-center text-xs text-neutral-500 bg-neutral-900/20 rounded-xl border border-neutral-800">
@@ -462,51 +663,77 @@ export const AdminSeasonsEpisodes: React.FC = () => {
               )}
             </div>
           </div>
-
         </div>
       )}
 
       {/* Season Modal */}
       {showSeasonModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
           <div className="w-full max-w-md bg-neutral-900 border border-neutral-800 rounded-2xl p-6 shadow-2xl space-y-4">
             <h3 className="text-base font-bold text-white">
               {editingSeason ? 'Edit Season' : 'Create New Season'}
             </h3>
 
-            {error && (
+            {modalError && (
               <div className="p-3 rounded-lg bg-rose-950/60 border border-rose-800 text-xs text-rose-200">
-                {error}
+                {modalError}
               </div>
             )}
 
             <form onSubmit={handleSaveSeason} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-neutral-300 mb-1">Season Number</label>
-                <input
-                  type="number"
-                  required
-                  min={1}
-                  value={seasonForm.season_number}
-                  onChange={(e) => setSeasonForm({ ...seasonForm, season_number: parseInt(e.target.value) || 1 })}
-                  className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500 font-mono"
-                />
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    Season Number
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={1}
+                    value={seasonForm.season_number}
+                    onChange={(e) =>
+                      setSeasonForm({
+                        ...seasonForm,
+                        season_number: parseInt(e.target.value, 10) || 1,
+                      })
+                    }
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500 font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    Release Date
+                  </label>
+                  <input
+                    type="date"
+                    value={seasonForm.release_date}
+                    onChange={(e) =>
+                      setSeasonForm({ ...seasonForm, release_date: e.target.value })
+                    }
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500 font-mono"
+                  />
+                </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-neutral-300 mb-1">Season Title</label>
+                <label className="block text-xs font-medium text-neutral-300 mb-1">
+                  Season Title
+                </label>
                 <input
                   type="text"
                   required
                   value={seasonForm.title}
                   onChange={(e) => setSeasonForm({ ...seasonForm, title: e.target.value })}
-                  placeholder="e.g. Season 1: The Beginning"
+                  placeholder="e.g. Season 1"
                   className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-neutral-300 mb-1">Season Overview</label>
+                <label className="block text-xs font-medium text-neutral-300 mb-1">
+                  Season Overview
+                </label>
                 <textarea
                   rows={3}
                   value={seasonForm.overview}
@@ -520,7 +747,9 @@ export const AdminSeasonsEpisodes: React.FC = () => {
                 <input
                   type="checkbox"
                   checked={seasonForm.is_published}
-                  onChange={(e) => setSeasonForm({ ...seasonForm, is_published: e.target.checked })}
+                  onChange={(e) =>
+                    setSeasonForm({ ...seasonForm, is_published: e.target.checked })
+                  }
                   className="w-4 h-4 accent-rose-600 rounded"
                 />
                 <span>Published (Visible to public)</span>
@@ -530,14 +759,14 @@ export const AdminSeasonsEpisodes: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowSeasonModal(false)}
-                  className="px-4 py-2 text-xs text-neutral-400 hover:text-white"
+                  className="px-4 py-2 text-xs text-neutral-400 hover:text-white cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold rounded-lg shadow-sm"
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold rounded-lg shadow-sm cursor-pointer disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : 'Save Season'}
                 </button>
@@ -549,98 +778,359 @@ export const AdminSeasonsEpisodes: React.FC = () => {
 
       {/* Episode Modal */}
       {showEpisodeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="w-full max-w-lg bg-neutral-900 border border-neutral-800 rounded-2xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="w-full max-w-2xl bg-neutral-900 border border-neutral-800 rounded-2xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
             <h3 className="text-base font-bold text-white">
               {editingEpisode ? 'Edit Episode' : 'Add New Episode'}
             </h3>
 
-            {error && (
+            {modalError && (
               <div className="p-3 rounded-lg bg-rose-950/60 border border-rose-800 text-xs text-rose-200">
-                {error}
+                {modalError}
               </div>
             )}
 
             <form onSubmit={handleSaveEpisode} className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-neutral-300 mb-1">Episode Number</label>
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    Episode #
+                  </label>
                   <input
                     type="number"
                     required
                     min={1}
                     value={episodeForm.episode_number}
-                    onChange={(e) => setEpisodeForm({ ...episodeForm, episode_number: parseInt(e.target.value) || 1 })}
+                    onChange={(e) =>
+                      setEpisodeForm({
+                        ...episodeForm,
+                        episode_number: parseInt(e.target.value, 10) || 1,
+                      })
+                    }
                     className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500 font-mono"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-neutral-300 mb-1">Runtime (Minutes)</label>
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    Runtime (min)
+                  </label>
                   <input
                     type="number"
                     required
+                    min={1}
                     value={episodeForm.runtime_minutes}
-                    onChange={(e) => setEpisodeForm({ ...episodeForm, runtime_minutes: parseInt(e.target.value) || 45 })}
+                    onChange={(e) =>
+                      setEpisodeForm({
+                        ...episodeForm,
+                        runtime_minutes: parseInt(e.target.value, 10) || 45,
+                      })
+                    }
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500 font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    Quality
+                  </label>
+                  <select
+                    value={episodeForm.quality}
+                    onChange={(e) =>
+                      setEpisodeForm({ ...episodeForm, quality: e.target.value })
+                    }
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500 cursor-pointer"
+                  >
+                    <option value="2160p 4K">2160p 4K</option>
+                    <option value="1080p">1080p</option>
+                    <option value="720p">720p</option>
+                    <option value="480p">480p</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    Language
+                  </label>
+                  <input
+                    type="text"
+                    value={episodeForm.language}
+                    onChange={(e) =>
+                      setEpisodeForm({ ...episodeForm, language: e.target.value })
+                    }
+                    placeholder="English"
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    Episode Title
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={episodeForm.title}
+                    onChange={(e) =>
+                      setEpisodeForm({ ...episodeForm, title: e.target.value })
+                    }
+                    placeholder="e.g. Pilot"
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    Release Date
+                  </label>
+                  <input
+                    type="date"
+                    value={episodeForm.release_date}
+                    onChange={(e) =>
+                      setEpisodeForm({ ...episodeForm, release_date: e.target.value })
+                    }
                     className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500 font-mono"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-neutral-300 mb-1">Episode Title</label>
-                <input
-                  type="text"
-                  required
-                  value={episodeForm.title}
-                  onChange={(e) => setEpisodeForm({ ...episodeForm, title: e.target.value })}
-                  placeholder="e.g. Pilot: Into the Fire"
-                  className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-neutral-300 mb-1">Episode Synopsis</label>
+                <label className="block text-xs font-medium text-neutral-300 mb-1">
+                  Episode Synopsis
+                </label>
                 <textarea
-                  rows={3}
+                  rows={2}
                   value={episodeForm.description}
-                  onChange={(e) => setEpisodeForm({ ...episodeForm, description: e.target.value })}
+                  onChange={(e) =>
+                    setEpisodeForm({ ...episodeForm, description: e.target.value })
+                  }
                   placeholder="Plot summary for this specific episode..."
                   className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500"
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-neutral-300 mb-1">
-                  Video Stream / Embed URL (YouTube or HTTPS Embed)
+              {/* Episode Thumbnail URL & Preview */}
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-neutral-300">
+                  Episode Thumbnail URL (HTTPS, 16:9)
                 </label>
-                <input
-                  type="text"
-                  value={episodeForm.video_url}
-                  onChange={(e) => setEpisodeForm({ ...episodeForm, video_url: e.target.value })}
-                  placeholder="https://www.youtube.com/watch?v=... or embed URL"
-                  className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500 font-mono"
-                />
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="url"
+                    value={episodeForm.thumbnail_url}
+                    onChange={(e) =>
+                      setEpisodeForm({ ...episodeForm, thumbnail_url: e.target.value })
+                    }
+                    placeholder="https://image.tmdb.org/t/p/w500/..."
+                    className="flex-1 bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500 font-mono"
+                  />
+                  {mediaAssets.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowThumbPicker((prev) => !prev)}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-medium cursor-pointer shrink-0"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      <span>Library</span>
+                    </button>
+                  )}
+                  {r2Configured && (
+                    <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-medium cursor-pointer transition-colors shrink-0">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{uploadingThumb ? 'Uploading...' : 'Upload to R2'}</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        disabled={uploadingThumb}
+                        onChange={handleThumbUpload}
+                        className="hidden"
+                      />
+                    </label>
+                  )}
+                </div>
+
+                {showThumbPicker && mediaAssets.length > 0 && (
+                  <div className="p-2.5 rounded-xl bg-neutral-950 border border-neutral-800 grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-40 overflow-y-auto">
+                    {mediaAssets.map((asset) => (
+                      <button
+                        type="button"
+                        key={asset.id}
+                        onClick={() => {
+                          setEpisodeForm((prev) => ({ ...prev, thumbnail_url: asset.url }));
+                          setShowThumbPicker(false);
+                        }}
+                        className="rounded overflow-hidden border border-neutral-800 hover:border-rose-500 cursor-pointer aspect-video bg-neutral-900"
+                      >
+                        <img
+                          src={asset.url}
+                          alt={asset.filename}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {episodeForm.thumbnail_url.trim() && (
+                  <div className="flex items-center gap-3 pt-1">
+                    <div className="w-32 aspect-video rounded-lg overflow-hidden border border-neutral-800 bg-neutral-950 shrink-0 flex items-center justify-center">
+                      {!thumbPreviewError ? (
+                        <img
+                          src={episodeForm.thumbnail_url.trim()}
+                          alt="Episode thumbnail preview"
+                          referrerPolicy="no-referrer"
+                          onError={() => setThumbPreviewError(true)}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span className="text-[10px] text-rose-400 text-center px-1">
+                          Invalid image
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-neutral-400">
+                      {thumbPreviewError
+                        ? 'Could not load thumbnail preview. Check the HTTPS URL.'
+                        : 'Episode thumbnail preview ready.'}
+                    </span>
+                  </div>
+                )}
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              {/* Primary Video Source */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-neutral-300 mb-1">External Watch Link (Optional)</label>
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    Primary Source Type
+                  </label>
+                  <select
+                    value={episodeForm.video_source_type}
+                    onChange={(e) =>
+                      setEpisodeForm({
+                        ...episodeForm,
+                        video_source_type: e.target.value as 'embed' | 'youtube' | 'hls' | 'direct',
+                      })
+                    }
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500 cursor-pointer"
+                  >
+                    <option value="embed">Embed (iframe)</option>
+                    <option value="youtube">YouTube</option>
+                    <option value="hls">HLS Stream (.m3u8)</option>
+                    <option value="direct">Direct MP4 / WebM</option>
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    Primary Video Stream / Embed URL
+                  </label>
+                  <input
+                    type="text"
+                    value={episodeForm.video_url}
+                    onChange={(e) =>
+                      setEpisodeForm({ ...episodeForm, video_url: e.target.value })
+                    }
+                    placeholder="https://www.youtube.com/watch?v=... or external stream URL"
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500 font-mono"
+                  />
+                </div>
+              </div>
+
+              {/* Multi-Source Mirrors */}
+              <div className="p-3.5 rounded-xl bg-neutral-950/70 border border-neutral-800 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-neutral-200">
+                    Additional Stream Mirrors (Optional)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleAddSource}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Add Source</span>
+                  </button>
+                </div>
+
+                {episodeForm.video_sources.length === 0 ? (
+                  <p className="text-[11px] text-neutral-500">
+                    Add alternate servers or mirrors so viewers can switch playback sources.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {episodeForm.video_sources.map((src, index) => (
+                      <div key={index} className="grid grid-cols-12 gap-2 items-center">
+                        <input
+                          type="text"
+                          value={src.label}
+                          onChange={(e) => handleUpdateSource(index, { label: e.target.value })}
+                          placeholder="Label"
+                          className="col-span-3 bg-neutral-900 border border-neutral-800 rounded px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-rose-500"
+                        />
+                        <select
+                          value={src.type}
+                          onChange={(e) =>
+                            handleUpdateSource(index, {
+                              type: e.target.value as VideoSource['type'],
+                            })
+                          }
+                          className="col-span-3 bg-neutral-900 border border-neutral-800 rounded px-2 py-1.5 text-xs text-white focus:outline-none focus:border-rose-500 cursor-pointer"
+                        >
+                          <option value="embed">Embed</option>
+                          <option value="youtube">YouTube</option>
+                          <option value="hls">HLS</option>
+                          <option value="direct">Direct</option>
+                        </select>
+                        <input
+                          type="url"
+                          value={src.url}
+                          onChange={(e) => handleUpdateSource(index, { url: e.target.value })}
+                          placeholder="https://..."
+                          className="col-span-5 bg-neutral-900 border border-neutral-800 rounded px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-rose-500 font-mono"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveSource(index)}
+                          className="col-span-1 flex justify-center text-neutral-400 hover:text-rose-400 cursor-pointer"
+                          title="Remove mirror"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    External Watch URL (Optional)
+                  </label>
                   <input
                     type="url"
                     value={episodeForm.external_watch_link}
-                    onChange={(e) => setEpisodeForm({ ...episodeForm, external_watch_link: e.target.value })}
+                    onChange={(e) =>
+                      setEpisodeForm({ ...episodeForm, external_watch_link: e.target.value })
+                    }
                     placeholder="https://..."
                     className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-neutral-300 mb-1">Download Link (Optional)</label>
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    Download URL (Optional)
+                  </label>
                   <input
                     type="url"
                     value={episodeForm.download_link}
-                    onChange={(e) => setEpisodeForm({ ...episodeForm, download_link: e.target.value })}
+                    onChange={(e) =>
+                      setEpisodeForm({ ...episodeForm, download_link: e.target.value })
+                    }
                     placeholder="https://..."
                     className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500"
                   />
@@ -651,7 +1141,9 @@ export const AdminSeasonsEpisodes: React.FC = () => {
                 <input
                   type="checkbox"
                   checked={episodeForm.is_published}
-                  onChange={(e) => setEpisodeForm({ ...episodeForm, is_published: e.target.checked })}
+                  onChange={(e) =>
+                    setEpisodeForm({ ...episodeForm, is_published: e.target.checked })
+                  }
                   className="w-4 h-4 accent-rose-600 rounded"
                 />
                 <span>Published (Visible to public)</span>
@@ -661,14 +1153,14 @@ export const AdminSeasonsEpisodes: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowEpisodeModal(false)}
-                  className="px-4 py-2 text-xs text-neutral-400 hover:text-white"
+                  className="px-4 py-2 text-xs text-neutral-400 hover:text-white cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold rounded-lg shadow-sm"
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold rounded-lg shadow-sm cursor-pointer disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : 'Save Episode'}
                 </button>
@@ -678,6 +1170,38 @@ export const AdminSeasonsEpisodes: React.FC = () => {
         </div>
       )}
 
+      {/* Delete Confirmation Modal */}
+      {deleteConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="w-full max-w-md bg-neutral-900 border border-neutral-800 rounded-2xl p-6 shadow-2xl space-y-4">
+            <h3 className="text-base font-bold text-white">
+              Delete {deleteConfirm.type === 'season' ? 'Season' : 'Episode'}?
+            </h3>
+            <p className="text-xs text-neutral-400 leading-relaxed">
+              {deleteConfirm.type === 'season'
+                ? `This will permanently delete "${deleteConfirm.label}" and all of its episodes.`
+                : `This will permanently delete "${deleteConfirm.label}".`}
+            </p>
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirm(null)}
+                className="px-4 py-2 text-xs text-neutral-400 hover:text-white cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={saving}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold rounded-lg cursor-pointer disabled:opacity-50"
+              >
+                {saving ? 'Deleting...' : 'Delete Forever'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

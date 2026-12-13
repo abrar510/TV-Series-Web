@@ -6,23 +6,35 @@
   "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "directory": "./dist",
-    "binding": "ASSETS"
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/api/*",
+      "/sitemap.xml",
+      "/robots.txt"
+    ]
   },
   "vars": {
     "ENVIRONMENT": "production"
   }
-  // NOTE: For Cloudflare Dashboard Git deployments, bind D1 and R2 directly in:
-  // Workers & Pages > tv-series-web > Settings > Bindings
+  // ============================================================================
+  // CLOUDFLARE BINDINGS (D1 required; R2 optional for future use)
+  // ============================================================================
+  // Option A (Recommended for Git-connected Cloudflare Workers Builds):
+  //   Keep d1_databases and r2_buckets commented out here and configure them in
+  //   Cloudflare Dashboard > Workers & Pages > tv-series-web > Settings > Bindings:
+  //     - D1 Database (Required): Variable name = DB, Database = tv-series-db
+  //     - R2 Bucket (Optional / Future): Variable name = MEDIA_BUCKET
+  //   Configure secrets in Settings > Variables and Secrets:
+  //     - ADMIN_SETUP_SECRET (Required encrypted secret for initial admin setup)
   //
-  // Or if deploying locally via Wrangler CLI, create the database first:
-  // npx wrangler d1 create spectra_tv_prod
-  // and uncomment the block below with your real generated database_id UUID:
-  //
+  // Option B (Local or CLI `wrangler deploy`):
+  //   Find your database_id via `npx wrangler d1 info tv-series-db`, then uncomment:
   // "d1_databases": [
   //   {
   //     "binding": "DB",
-  //     "database_name": "spectra_tv_prod",
-  //     "database_id": "PASTE_REAL_D1_UUID_HERE",
+  //     "database_name": "tv-series-db",
+  //     "database_id": "PASTE_REAL_TV_SERIES_DB_UUID_HERE",
   //     "migrations_dir": "migrations"
   //   }
   // ]

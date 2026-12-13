@@ -3,7 +3,11 @@ import { adminApi } from '../../services/api';
 import { SiteSettings } from '../../types';
 import { Settings, Save, Check, AlertCircle, Globe, Shield } from 'lucide-react';
 
-export const AdminSettings: React.FC = () => {
+interface AdminSettingsProps {
+  onSaved?: (settings: SiteSettings) => void;
+}
+
+export const AdminSettings: React.FC<AdminSettingsProps> = ({ onSaved }) => {
   const [settings, setSettings] = useState<SiteSettings>({
     site_name: '',
     site_tagline: '',
@@ -33,6 +37,7 @@ export const AdminSettings: React.FC = () => {
 
     try {
       await adminApi.updateSettings(settings);
+      onSaved?.(settings);
       setSuccess('Website settings updated successfully.');
     } catch (err: any) {
       setError(err.message || 'Failed to save settings');

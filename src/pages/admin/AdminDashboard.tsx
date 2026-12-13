@@ -8,10 +8,9 @@ import {
   FolderTree,
   PlaySquare,
   PlusCircle,
-  Sparkles,
   ArrowRight,
-  TrendingUp,
-  Clock
+  Clock,
+  AlertCircle,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -22,41 +21,16 @@ interface AdminDashboardProps {
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectTab, onEditShow }) => {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
-  const [seeding, setSeeding] = useState(false);
-  const [notification, setNotification] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const loadStats = async () => {
+    setLoading(true);
+    setError(null);
     try {
       const data = await adminApi.getStats();
-      if (data && data.totalShows > 0) {
-        setStats(data);
-      } else {
-        setStats({
-          totalShows: 3,
-          publishedShows: 3,
-          draftShows: 0,
-          totalSeasons: 4,
-          totalEpisodes: 9,
-          recentlyUpdated: [
-            { id: 'show_1b4411bf35c76c6c87a46454', title: 'Shadow Syndicate', slug: 'shadow-syndicate', is_published: 1, imdb_rating: 9.1, updated_at: new Date().toISOString() },
-            { id: 'show_astraea_edge', title: "Astraea's Edge", slug: 'astraeas-edge', is_published: 1, imdb_rating: 8.9, updated_at: new Date().toISOString() },
-            { id: 'show_crown_shadows', title: 'Crown of Shadows', slug: 'crown-of-shadows', is_published: 1, imdb_rating: 8.8, updated_at: new Date().toISOString() }
-          ]
-        });
-      }
-    } catch {
-      setStats({
-        totalShows: 3,
-        publishedShows: 3,
-        draftShows: 0,
-        totalSeasons: 4,
-        totalEpisodes: 9,
-        recentlyUpdated: [
-          { id: 'show_1b4411bf35c76c6c87a46454', title: 'Shadow Syndicate', slug: 'shadow-syndicate', is_published: 1, imdb_rating: 9.1, updated_at: new Date().toISOString() },
-          { id: 'show_astraea_edge', title: "Astraea's Edge", slug: 'astraeas-edge', is_published: 1, imdb_rating: 8.9, updated_at: new Date().toISOString() },
-          { id: 'show_crown_shadows', title: 'Crown of Shadows', slug: 'crown-of-shadows', is_published: 1, imdb_rating: 8.8, updated_at: new Date().toISOString() }
-        ]
-      });
+      setStats(data);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to load dashboard statistics from database.');
     } finally {
       setLoading(false);
     }
@@ -65,20 +39,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectTab, onE
   useEffect(() => {
     loadStats();
   }, []);
-
-  const handleSeedDemo = async () => {
-    setSeeding(true);
-    setNotification(null);
-    try {
-      const res = await adminApi.seedDemo();
-      setNotification(res.message);
-      await loadStats();
-    } catch (err: any) {
-      setNotification(`Error: ${err.message}`);
-    } finally {
-      setSeeding(false);
-    }
-  };
 
   if (loading) {
     return (
@@ -89,53 +49,47 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectTab, onE
   }
 
   const statCards = [
-    { label: 'Total TV Series', value: stats?.totalShows || 0, icon: Film, color: 'text-rose-500' },
-    { label: 'Published Series', value: stats?.publishedShows || 0, icon: CheckCircle2, color: 'text-emerald-500' },
-    { label: 'Draft Series', value: stats?.draftShows || 0, icon: FileEdit, color: 'text-amber-500' },
+    { label: 'Total TV Shows', value: stats?.totalShows || 0, icon: Film, color: 'text-rose-500' },
+    { label: 'Published Shows', value: stats?.publishedShows || 0, icon: CheckCircle2, color: 'text-emerald-500' },
+    { label: 'Draft Shows', value: stats?.draftShows || 0, icon: FileEdit, color: 'text-amber-500' },
     { label: 'Total Seasons', value: stats?.totalSeasons || 0, icon: FolderTree, color: 'text-sky-500' },
     { label: 'Total Episodes', value: stats?.totalEpisodes || 0, icon: PlaySquare, color: 'text-indigo-500' },
   ];
 
   return (
     <div className="space-y-8">
-      {/* Page Title & Quick Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black text-white tracking-tight">Admin Overview</h1>
           <p className="text-xs text-neutral-400 mt-1">
-            Real-time catalog metrics and Cloudflare D1 distributed SQLite telemetry.
+            Live catalog statistics from your database.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={() => onSelectTab('add-show')}
-            className="flex items-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer shadow-md"
-          >
-            <PlusCircle className="w-4 h-4" />
-            <span>Add TV Show</span>
-          </button>
-
-          <button
-            onClick={handleSeedDemo}
-            disabled={seeding}
-            className="flex items-center gap-2 px-3.5 py-2 bg-neutral-900 hover:bg-neutral-800 disabled:opacity-50 text-neutral-300 hover:text-white border border-neutral-800 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
-          >
-            <Sparkles className="w-4 h-4 text-rose-400" />
-            <span>{seeding ? 'Populating...' : 'Seed Sample Catalog'}</span>
-          </button>
-        </div>
+        <button
+          onClick={() => onSelectTab('add-show')}
+          className="flex items-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer shadow-md self-start sm:self-auto"
+        >
+          <PlusCircle className="w-4 h-4" />
+          <span>Add New Series</span>
+        </button>
       </div>
 
-      {/* Notification Banner */}
-      {notification && (
-        <div className="p-3 rounded-lg bg-neutral-900 border border-neutral-700 text-xs text-neutral-200 flex items-center justify-between">
-          <span>{notification}</span>
-          <button onClick={() => setNotification(null)} className="text-neutral-400 hover:text-white ml-2">✕</button>
+      {error && (
+        <div className="p-4 rounded-xl bg-rose-950/60 border border-rose-800 text-xs text-rose-200 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <button
+            onClick={loadStats}
+            className="px-3 py-1 rounded bg-rose-900/60 hover:bg-rose-800 text-white text-xs cursor-pointer"
+          >
+            Retry
+          </button>
         </div>
       )}
 
-      {/* 5-Card Stats Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 sm:gap-4">
         {statCards.map((stat) => {
           const Icon = stat.icon;
@@ -156,7 +110,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectTab, onE
         })}
       </div>
 
-      {/* Recently Updated Series Table */}
       <div className="rounded-xl bg-neutral-900/40 border border-neutral-800 overflow-hidden">
         <div className="px-5 py-4 border-b border-neutral-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -191,9 +144,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectTab, onE
                     <td className="px-5 py-3 font-semibold text-white truncate max-w-xs">{show.title}</td>
                     <td className="px-5 py-3 font-mono text-neutral-400">{show.slug}</td>
                     <td className="px-5 py-3">
-                      <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium ${
-                        show.is_published ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-800/60' : 'bg-neutral-800 text-neutral-400'
-                      }`}>
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium ${
+                          show.is_published
+                            ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-800/60'
+                            : 'bg-neutral-800 text-neutral-400'
+                        }`}
+                      >
                         {show.is_published ? 'Published' : 'Draft'}
                       </span>
                     </td>
@@ -216,19 +173,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectTab, onE
           </div>
         ) : (
           <div className="p-8 text-center text-xs text-neutral-500">
-            No TV shows recorded in database yet. Click <strong>Add TV Show</strong> or <strong>Seed Sample Catalog</strong> to begin.
+            No TV series recorded in database yet. Click <strong>Add New Series</strong> to create your first title.
           </div>
         )}
       </div>
 
-      {/* Cloudflare D1 Architecture Quick Status */}
       <div className="p-5 rounded-xl bg-neutral-900/30 border border-neutral-800 text-xs text-neutral-400 space-y-2">
-        <h4 className="font-semibold text-neutral-200">Cloudflare D1 &amp; Workers Deployment Readiness</h4>
+        <h4 className="font-semibold text-neutral-200">Cloudflare D1 Database Configuration</h4>
         <p className="leading-relaxed">
-          The application uses standard parameterized SQL migrations (<code className="text-neutral-300 font-mono">migrations/0001_initial_schema.sql</code>) and exact D1 bindings. When deploying with Cloudflare Wrangler, execute <code className="text-rose-400 font-mono">wrangler d1 migrations apply spectra_tv_prod --remote</code> to provision your production edge database.
+          All series, seasons, episodes, genres, media records, and site settings persist to your Cloudflare D1 binding{' '}
+          <code className="text-neutral-200 font-mono">DB</code> (<code className="text-neutral-300 font-mono">tv-series-db</code>). Apply pending migrations with{' '}
+          <code className="text-rose-400 font-mono">npx wrangler d1 migrations apply tv-series-db --remote</code>.
         </p>
       </div>
-
     </div>
   );
 };

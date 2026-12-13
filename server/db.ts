@@ -1,7 +1,6 @@
 import initSqlJs, { Database as SqlJsDatabase } from 'sql.js';
 import fs from 'fs';
 import path from 'path';
-import { seedDemoData } from './seed.js';
 
 let dbInstance: SqlJsDatabase | null = null;
 const DATA_DIR = path.resolve(process.cwd(), 'data');
@@ -31,17 +30,76 @@ export async function getDatabase(): Promise<SqlJsDatabase> {
     dbInstance = new SQL.Database();
   }
 
-  // Execute migration schema
+  // Execute base schema migration
   if (fs.existsSync(MIGRATION_FILE)) {
     const migrationSql = fs.readFileSync(MIGRATION_FILE, 'utf8');
     dbInstance.run(migrationSql);
   }
 
-  // Seed default genres if empty
-  seedDefaults(dbInstance);
+  // Enforce foreign keys
+  dbInstance.run('PRAGMA foreign_keys = ON;');
+
+  // Apply additive schema upgrades safely (mirrors migrations/0002_complete_schema.sql)
+  applyAdditiveMigrations(dbInstance);
+
+  // Ensure baseline genres & settings exist (never seeds fake shows or default admin passwords)
+  seedBaselines(dbInstance);
 
   saveDatabase();
   return dbInstance;
+}
+
+function getTableColumns(db: SqlJsDatabase, table: string): Set<string> {
+  const res = db.exec(`PRAGMA table_info(${table})`);
+  const cols = new Set<string>();
+  if (res[0]?.values) {
+    for (const row of res[0].values) {
+      cols.add(String(row[1]));
+    }
+  }
+  return cols;
+}
+
+function applyAdditiveMigrations(db: SqlJsDatabase): void {
+  const showCols = getTableColumns(db, 'tv_shows');
+  if (!showCols.has('content_rating')) {
+    db.run("ALTER TABLE tv_shows ADD COLUMN content_rating TEXT DEFAULT 'TV-MA';");
+  }
+
+  const epCols = getTableColumns(db, 'episodes');
+  if (!epCols.has('language')) {
+    db.run("ALTER TABLE episodes ADD COLUMN language TEXT DEFAULT 'English';");
+  }
+  if (!epCols.has('quality')) {
+    db.run("ALTER TABLE episodes ADD COLUMN quality TEXT DEFAULT '1080p';");
+  }
+  if (!epCols.has('video_sources')) {
+    db.run("ALTER TABLE episodes ADD COLUMN video_sources TEXT DEFAULT '[]';");
+  }
+
+  const sessCols = getTableColumns(db, 'admin_sessions');
+  if (!sessCols.has('csrf_token')) {
+    db.run('ALTER TABLE admin_sessions ADD COLUMN csrf_token TEXT;');
+  }
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS media_assets (
+      id TEXT PRIMARY KEY,
+      storage_key TEXT UNIQUE NOT NULL,
+      url TEXT NOT NULL,
+      filename TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL DEFAULT 0,
+      storage_provider TEXT NOT NULL DEFAULT 'local',
+      created_at TEXT NOT NULL
+    );
+  `);
+
+  db.run('CREATE INDEX IF NOT EXISTS idx_tv_shows_updated ON tv_shows(updated_at);');
+  db.run('CREATE INDEX IF NOT EXISTS idx_episodes_order ON episodes(season_id, display_order, episode_number);');
+  db.run('CREATE INDEX IF NOT EXISTS idx_media_assets_created ON media_assets(created_at);');
+  db.run('CREATE INDEX IF NOT EXISTS idx_admin_sessions_token ON admin_sessions(token);');
+  db.run('CREATE INDEX IF NOT EXISTS idx_admin_sessions_expires ON admin_sessions(expires_at);');
 }
 
 export function saveDatabase(): void {
@@ -58,33 +116,14 @@ export function saveDatabase(): void {
   }
 }
 
-function seedDefaults(db: SqlJsDatabase): void {
+function seedBaselines(db: SqlJsDatabase): void {
   const now = new Date().toISOString();
 
-  // Check if admin exists
-  const adminRes = db.exec("SELECT COUNT(*) as count FROM admins");
-  const adminCount = adminRes[0]?.values[0]?.[0] as number;
-  if (adminCount === 0) {
-    // Default admin: admin@spectratv.com / admin123456
-    db.run(
-      "INSERT INTO admins (id, email, password_hash, display_name, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      [
-        'admin_master',
-        'admin@spectratv.com',
-        '$2b$10$3lByrFjPoTUqHVFf8DJoXecZ/zyL91b9wgp/G7VMNiSuqf/PKsXU.',
-        'System Administrator',
-        'superadmin',
-        now,
-        now
-      ]
-    );
-  }
+  // Baseline genres (only if table is empty)
+  const genreRes = db.exec('SELECT COUNT(*) as count FROM genres');
+  const genreCount = (genreRes[0]?.values[0]?.[0] as number) || 0;
 
-  // Check if genres exist
-  const res = db.exec("SELECT COUNT(*) as count FROM genres");
-  const count = res[0]?.values[0]?.[0] as number;
-
-  if (count === 0) {
+  if (genreCount === 0) {
     const defaultGenres = [
       { id: 'genre-action', name: 'Action', slug: 'action', description: 'High-octane excitement and combat' },
       { id: 'genre-drama', name: 'Drama', slug: 'drama', description: 'Intense narrative and human conflict' },
@@ -97,39 +136,33 @@ function seedDefaults(db: SqlJsDatabase): void {
     ];
 
     for (const g of defaultGenres) {
-      db.run("INSERT INTO genres (id, name, slug, description) VALUES (?, ?, ?, ?)", [g.id, g.name, g.slug, g.description]);
+      db.run('INSERT OR IGNORE INTO genres (id, name, slug, description) VALUES (?, ?, ?, ?)', [
+        g.id,
+        g.name,
+        g.slug,
+        g.description,
+      ]);
     }
   }
 
-  // Check default site settings
-  const settingsRes = db.exec("SELECT COUNT(*) as count FROM site_settings");
-  const settingsCount = settingsRes[0]?.values[0]?.[0] as number;
+  // Baseline site settings (only missing keys)
+  const defaultSettings: Record<string, string> = {
+    site_name: 'Spectra TV',
+    site_tagline: 'Prestige TV Series & Episodes Catalog',
+    site_description: 'Streamlined discovery for modern television series, seasons, trailers, and episode guides.',
+    contact_email: 'contact@spectratv.com',
+    footer_text: '© 2026 Spectra TV Catalog. All rights reserved.',
+    enable_downloads: 'true',
+    default_trailer_youtube_id: '',
+    primary_accent_color: '#e11d48',
+  };
 
-  if (settingsCount === 0) {
-    const now = new Date().toISOString();
-    const defaultSettings: Record<string, string> = {
-      site_name: 'Spectra TV',
-      site_tagline: 'Prestige TV Series & Episodes Catalog',
-      site_description: 'Streamlined discovery for modern television series, seasons, trailers, and episode guides.',
-      contact_email: 'contact@spectratv.com',
-      footer_text: '© 2026 Spectra TV Catalog. All rights reserved. Cloudflare D1 & Workers Architecture.',
-      r2_bucket_name: 'tv-catalog-media',
-      r2_public_domain: '',
-      enable_downloads: 'true',
-      default_trailer_youtube_id: 'HhesaQXLuRY',
-      primary_accent_color: '#e11d48'
-    };
-
-    for (const [key, value] of Object.entries(defaultSettings)) {
-      db.run("INSERT INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)", [key, value, now]);
-    }
+  for (const [key, value] of Object.entries(defaultSettings)) {
+    db.run('INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)', [key, value, now]);
   }
-
-  // Pre-seed sample high-fidelity TV series catalog
-  seedDemoData(db);
 }
 
-// Helper query wrappers for clean SQLite operations with parameterized bindings
+// Helper query wrappers for parameterized SQLite operations
 export function queryAll<T = any>(db: SqlJsDatabase, sql: string, params: any[] = []): T[] {
   const stmt = db.prepare(sql);
   try {

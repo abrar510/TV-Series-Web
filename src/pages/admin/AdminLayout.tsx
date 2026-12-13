@@ -33,12 +33,12 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   const menuItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'shows', label: 'All TV Shows', icon: Film },
-    { id: 'add-show', label: 'Add New TV Show', icon: PlusCircle },
+    { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
+    { id: 'shows', label: 'All TV Series', icon: Film },
+    { id: 'add-show', label: 'Add New Series', icon: PlusCircle },
     { id: 'seasons', label: 'Seasons & Episodes', icon: FolderTree },
-    { id: 'genres', label: 'Genres', icon: Tags },
-    { id: 'media', label: 'Media & Cloud Storage', icon: ImageIcon },
+    { id: 'genres', label: 'Categories / Genres', icon: Tags },
+    { id: 'media', label: 'Media Library', icon: ImageIcon },
     { id: 'settings', label: 'Website Settings & SEO', icon: Settings },
     { id: 'password', label: 'Change Password', icon: KeyRound },
   ];
@@ -57,8 +57,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             <Shield className="w-4 h-4" />
           </div>
           <div>
-            <div className="text-sm font-extrabold text-white tracking-wider uppercase">SPECTRA ADMIN</div>
-            <div className="text-[11px] text-neutral-400 font-mono">D1 Edge Console</div>
+            <div className="text-sm font-extrabold text-white tracking-wider uppercase">ADMIN CONSOLE</div>
+            <div className="text-[11px] text-neutral-400 font-mono">Catalog Management</div>
           </div>
         </div>
 

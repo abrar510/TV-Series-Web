@@ -2,8 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { TvShow, Genre } from '../types';
 import { publicApi } from '../services/api';
 import { ShowCard } from '../components/ShowCard';
-import { DEFAULT_SHOWS } from '../data/defaultCatalog';
-import { Search, Filter, SlidersHorizontal, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { Search, ChevronLeft, ChevronRight, X, AlertCircle } from 'lucide-react';
 
 interface CatalogPageProps {
   onNavigate: (path: string) => void;
@@ -16,13 +15,13 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
   onNavigate,
   initialGenre = '',
   initialSort = 'newest',
-  initialTrending = false
+  initialTrending = false,
 }) => {
   const [shows, setShows] = useState<TvShow[]>([]);
   const [genres, setGenres] = useState<Genre[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  // Filters state
   const [search, setSearch] = useState('');
   const [selectedGenre, setSelectedGenre] = useState(initialGenre);
   const [selectedStatus, setSelectedStatus] = useState('');
@@ -45,6 +44,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
 
   const fetchShows = async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await publicApi.getShows({
         page,
@@ -53,20 +53,15 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
         genre: selectedGenre || undefined,
         status: selectedStatus || undefined,
         sort: selectedSort,
-        trending: initialTrending || undefined
+        trending: initialTrending || undefined,
       });
-      if (res && res.shows && res.shows.length > 0) {
-        setShows(res.shows);
-        setTotal(res.total);
-        setTotalPages(res.totalPages);
-      } else {
-        setShows(DEFAULT_SHOWS);
-        setTotal(DEFAULT_SHOWS.length);
-        setTotalPages(1);
-      }
-    } catch (err) {
-      setShows(DEFAULT_SHOWS);
-      setTotal(DEFAULT_SHOWS.length);
+      setShows(res?.shows || []);
+      setTotal(res?.total || 0);
+      setTotalPages(res?.totalPages || 1);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to load catalog');
+      setShows([]);
+      setTotal(0);
       setTotalPages(1);
     } finally {
       setLoading(false);
@@ -95,7 +90,6 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
-      {/* Page Header */}
       <div className="mb-8">
         <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white mb-2">
           TV Shows Catalog
@@ -126,10 +120,8 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
           </button>
         </form>
 
-        {/* Filter Controls Row */}
         <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-neutral-800/80">
           <div className="flex flex-wrap items-center gap-3">
-            {/* Genre Select */}
             <div className="flex items-center gap-2">
               <span className="text-xs text-neutral-500 font-medium">Genre:</span>
               <select
@@ -149,7 +141,6 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
               </select>
             </div>
 
-            {/* Status Select */}
             <div className="flex items-center gap-2">
               <span className="text-xs text-neutral-500 font-medium">Status:</span>
               <select
@@ -167,7 +158,6 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
               </select>
             </div>
 
-            {/* Sort Order Select */}
             <div className="flex items-center gap-2">
               <span className="text-xs text-neutral-500 font-medium">Sort:</span>
               <select
@@ -187,7 +177,6 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
             </div>
           </div>
 
-          {/* Active Filter Clear */}
           {hasActiveFilters && (
             <button
               onClick={clearFilters}
@@ -200,19 +189,26 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
         </div>
       </div>
 
-      {/* Results Count */}
+      {error && (
+        <div className="mb-6 p-4 rounded-xl bg-rose-950/60 border border-rose-800 text-xs text-rose-200 flex items-center gap-2.5">
+          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
       <div className="flex items-center justify-between text-xs text-neutral-400 mb-6">
         <span>
-          Showing <strong className="text-neutral-200 font-mono">{shows.length}</strong> of <strong className="text-neutral-200 font-mono">{total}</strong> series
+          Showing <strong className="text-neutral-200 font-mono">{shows.length}</strong> of{' '}
+          <strong className="text-neutral-200 font-mono">{total}</strong> series
         </span>
         {totalPages > 1 && (
           <span>
-            Page <strong className="text-neutral-200 font-mono">{page}</strong> of <strong className="text-neutral-200 font-mono">{totalPages}</strong>
+            Page <strong className="text-neutral-200 font-mono">{page}</strong> of{' '}
+            <strong className="text-neutral-200 font-mono">{totalPages}</strong>
           </span>
         )}
       </div>
 
-      {/* Shows Grid */}
       {loading ? (
         <div className="min-h-[40vh] flex flex-col items-center justify-center space-y-3">
           <div className="w-7 h-7 border-2 border-rose-600 border-t-transparent rounded-full animate-spin" />
@@ -230,17 +226,18 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
         </div>
       ) : (
         <div className="py-20 text-center rounded-xl bg-neutral-900/30 border border-neutral-800">
-          <p className="text-sm text-neutral-400 mb-3">No TV shows match your specified filters.</p>
-          <button
-            onClick={clearFilters}
-            className="px-4 py-2 text-xs font-semibold text-rose-500 hover:text-rose-400 bg-neutral-900 rounded-lg border border-neutral-800 cursor-pointer"
-          >
-            Reset All Filters
-          </button>
+          <p className="text-sm text-neutral-400 mb-3">No published TV shows match your current query.</p>
+          {hasActiveFilters && (
+            <button
+              onClick={clearFilters}
+              className="px-4 py-2 text-xs font-semibold text-rose-500 hover:text-rose-400 bg-neutral-900 rounded-lg border border-neutral-800 cursor-pointer"
+            >
+              Reset All Filters
+            </button>
+          )}
         </div>
       )}
 
-      {/* Pagination Controls */}
       {totalPages > 1 && (
         <div className="mt-12 flex items-center justify-center gap-2">
           <button

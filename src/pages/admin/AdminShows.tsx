@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { TvShow } from '../../types';
 import { adminApi } from '../../services/api';
-import { DEFAULT_SHOWS } from '../../data/defaultCatalog';
-import { PlusCircle, Search, Edit3, Trash2, ExternalLink, Film, AlertTriangle } from 'lucide-react';
+import { PlusCircle, Search, Edit3, Trash2, ExternalLink, Film, AlertTriangle, AlertCircle } from 'lucide-react';
 
 interface AdminShowsProps {
   onAddNew: () => void;
@@ -14,37 +13,31 @@ export const AdminShows: React.FC<AdminShowsProps> = ({ onAddNew, onEditShow, on
   const [shows, setShows] = useState<TvShow[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [publicationFilter, setPublicationFilter] = useState('all');
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
 
-  // Delete modal state
   const [deleteTarget, setDeleteTarget] = useState<TvShow | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const fetchShows = async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await adminApi.getShows({
         page,
         limit: 15,
         search: search.trim() || undefined,
-        publication: publicationFilter !== 'all' ? publicationFilter : undefined
+        publication: publicationFilter !== 'all' ? publicationFilter : undefined,
       });
-      if (res && res.shows && res.shows.length > 0) {
-        setShows(res.shows);
-        setTotal(res.total);
-        setTotalPages(res.totalPages);
-      } else {
-        setShows(DEFAULT_SHOWS);
-        setTotal(DEFAULT_SHOWS.length);
-        setTotalPages(1);
-      }
-    } catch (err) {
-      setShows(DEFAULT_SHOWS);
-      setTotal(DEFAULT_SHOWS.length);
-      setTotalPages(1);
+      setShows(res?.shows || []);
+      setTotal(res?.total || 0);
+      setTotalPages(res?.totalPages || 1);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to load TV series');
+      setShows([]);
     } finally {
       setLoading(false);
     }
@@ -63,12 +56,14 @@ export const AdminShows: React.FC<AdminShowsProps> = ({ onAddNew, onEditShow, on
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
+    setError(null);
     try {
       await adminApi.deleteShow(deleteTarget.id);
       setDeleteTarget(null);
       await fetchShows();
     } catch (err: any) {
-      alert(`Error deleting series: ${err.message}`);
+      setError(`Error deleting series: ${err.message}`);
+      setDeleteTarget(null);
     } finally {
       setDeleting(false);
     }
@@ -76,12 +71,11 @@ export const AdminShows: React.FC<AdminShowsProps> = ({ onAddNew, onEditShow, on
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black text-white tracking-tight">All TV Series</h1>
           <p className="text-xs text-neutral-400 mt-1">
-            Manage titles, publication states, seasons, and metadata in Cloudflare D1.
+            Manage published and draft series, metadata, and episodes ({total} total).
           </p>
         </div>
 
@@ -90,11 +84,17 @@ export const AdminShows: React.FC<AdminShowsProps> = ({ onAddNew, onEditShow, on
           className="flex items-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer shadow-md self-start sm:self-auto"
         >
           <PlusCircle className="w-4 h-4" />
-          <span>Add New TV Show</span>
+          <span>Add New Series</span>
         </button>
       </div>
 
-      {/* Filter / Search Bar */}
+      {error && (
+        <div className="p-3.5 rounded-lg bg-rose-950/60 border border-rose-800 text-xs text-rose-200 flex items-center gap-2.5">
+          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
       <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-neutral-900/60 border border-neutral-800 p-3 rounded-xl">
         <form onSubmit={handleSearchSubmit} className="relative w-full sm:w-80">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500" />
@@ -108,7 +108,7 @@ export const AdminShows: React.FC<AdminShowsProps> = ({ onAddNew, onEditShow, on
         </form>
 
         <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-          <span className="text-xs text-neutral-500">Status:</span>
+          <span className="text-xs text-neutral-500">Visibility:</span>
           <select
             value={publicationFilter}
             onChange={(e) => {
@@ -124,7 +124,6 @@ export const AdminShows: React.FC<AdminShowsProps> = ({ onAddNew, onEditShow, on
         </div>
       </div>
 
-      {/* Shows Table */}
       <div className="rounded-xl bg-neutral-900/40 border border-neutral-800 overflow-hidden">
         {loading ? (
           <div className="py-20 flex flex-col items-center justify-center space-y-3">
@@ -175,9 +174,13 @@ export const AdminShows: React.FC<AdminShowsProps> = ({ onAddNew, onEditShow, on
                     <td className="px-4 py-3 font-mono">{show.seasons_count}</td>
                     <td className="px-4 py-3 font-mono text-amber-400">★ {show.imdb_rating.toFixed(1)}</td>
                     <td className="px-4 py-3">
-                      <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium ${
-                        show.is_published ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-800/60' : 'bg-neutral-800 text-neutral-400'
-                      }`}>
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium ${
+                          show.is_published
+                            ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-800/60'
+                            : 'bg-neutral-800 text-neutral-400'
+                        }`}
+                      >
                         {show.is_published ? 'Published' : 'Draft'}
                       </span>
                     </td>
@@ -213,12 +216,33 @@ export const AdminShows: React.FC<AdminShowsProps> = ({ onAddNew, onEditShow, on
           </div>
         ) : (
           <div className="p-12 text-center text-xs text-neutral-400">
-            No TV series found matching current query.
+            No TV series found in database.
           </div>
         )}
       </div>
 
-      {/* Delete Confirmation Modal */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-end gap-2 text-xs">
+          <button
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            disabled={page === 1}
+            className="px-3 py-1.5 rounded bg-neutral-900 border border-neutral-800 text-neutral-300 disabled:opacity-40 cursor-pointer"
+          >
+            Previous
+          </button>
+          <span className="text-neutral-400 font-mono">
+            {page} / {totalPages}
+          </span>
+          <button
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            disabled={page === totalPages}
+            className="px-3 py-1.5 rounded bg-neutral-900 border border-neutral-800 text-neutral-300 disabled:opacity-40 cursor-pointer"
+          >
+            Next
+          </button>
+        </div>
+      )}
+
       {deleteTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="w-full max-w-md bg-neutral-900 border border-neutral-800 rounded-2xl p-6 shadow-2xl space-y-4">
@@ -228,7 +252,7 @@ export const AdminShows: React.FC<AdminShowsProps> = ({ onAddNew, onEditShow, on
             <div className="text-center space-y-1">
               <h3 className="text-base font-bold text-white">Delete "{deleteTarget.title}"?</h3>
               <p className="text-xs text-neutral-400 leading-relaxed">
-                This will permanently remove this TV series along with all associated seasons, episodes, and genre bindings from the database. This action cannot be undone.
+                This will permanently remove this TV series along with all associated seasons, episodes, and genre bindings from the database.
               </p>
             </div>
             <div className="flex items-center justify-center gap-3 pt-2">

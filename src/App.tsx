@@ -118,13 +118,18 @@ function AppContent() {
               setEditingShowId(null);
               setAdminTab('shows');
             }}
+            onViewLive={(slug) => navigate(`/tv-show/${slug}`)}
           />
         )}
 
         {adminTab === 'seasons' && <AdminSeasonsEpisodes />}
         {adminTab === 'genres' && <AdminGenres />}
         {adminTab === 'media' && <AdminMedia />}
-        {adminTab === 'settings' && <AdminSettings />}
+        {adminTab === 'settings' && (
+          <AdminSettings
+            onSaved={(updated) => setSiteSettings(updated)}
+          />
+        )}
         {adminTab === 'password' && <AdminPassword />}
       </AdminLayout>
     );

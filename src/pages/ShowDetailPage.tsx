@@ -1,27 +1,37 @@
 import React, { useState, useEffect } from 'react';
-import { TvShow, Season, Episode } from '../types';
+import { TvShow, Episode, VideoSource } from '../types';
 import { publicApi } from '../services/api';
-import { DEFAULT_SHOWS } from '../data/defaultCatalog';
-import { TrailerModal } from '../components/TrailerModal';
+import { TrailerModal, extractYouTubeVideoId } from '../components/TrailerModal';
 import { ShowCard } from '../components/ShowCard';
 import {
   Star,
   Play,
   Share2,
-  Calendar,
-  Clock,
   Film,
   Check,
   ChevronRight,
   ExternalLink,
   Download,
-  Tv,
-  Globe
 } from 'lucide-react';
 
 interface ShowDetailPageProps {
   slug: string;
   onNavigate: (path: string) => void;
+}
+
+function isSafeHttpUrl(url?: string): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function formatYoutubeEmbed(url: string): string {
+  const id = extractYouTubeVideoId(url).replace(/[^a-zA-Z0-9_-]/g, '');
+  return id ? `https://www.youtube-nocookie.com/embed/${id}` : url;
 }
 
 export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate }) => {
@@ -30,7 +40,11 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeTrailerId, setActiveTrailerId] = useState<string | null>(null);
-  const [activeEpisodeVideo, setActiveEpisodeVideo] = useState<{ title: string; url: string } | null>(null);
+  const [activeEpisodeModal, setActiveEpisodeModal] = useState<{
+    title: string;
+    sources: VideoSource[];
+    activeIndex: number;
+  } | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
   useEffect(() => {
@@ -38,7 +52,8 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
     setLoading(true);
     setError(null);
 
-    publicApi.getShowBySlug(slug)
+    publicApi
+      .getShowBySlug(slug)
       .then((data) => {
         if (!isMounted) return;
         setShow(data);
@@ -47,19 +62,10 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
         }
         document.title = `${data.seo_title || data.title} - Spectra TV`;
       })
-      .catch(() => {
+      .catch((err) => {
         if (!isMounted) return;
-        // Fallback to default catalog
-        const found = DEFAULT_SHOWS.find((s) => s.slug === slug);
-        if (found) {
-          setShow(found);
-          if (found.seasons && found.seasons.length > 0) {
-            setSelectedSeasonNumber(found.seasons[0].season_number);
-          }
-          document.title = `${found.seo_title || found.title} - Spectra TV`;
-        } else {
-          setError('TV Show not found');
-        }
+        setShow(null);
+        setError(err?.message || 'TV Show not found');
       })
       .finally(() => {
         if (isMounted) setLoading(false);
@@ -71,17 +77,39 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
   }, [slug]);
 
   const handleCopyLink = () => {
-    const url = window.location.href;
-    navigator.clipboard.writeText(url);
+    navigator.clipboard.writeText(window.location.href);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
-  const handleShareTwitter = () => {
+  const getEpisodeSources = (ep: Episode): VideoSource[] => {
+    const list: VideoSource[] = [];
+    if (ep.video_url && isSafeHttpUrl(ep.video_url)) {
+      list.push({
+        label: 'Primary Source',
+        type: ep.video_source_type || 'embed',
+        url: ep.video_url,
+      });
+    }
+    if (Array.isArray(ep.video_sources)) {
+      for (const s of ep.video_sources) {
+        if (s?.url && isSafeHttpUrl(s.url) && s.url !== ep.video_url) {
+          list.push(s);
+        }
+      }
+    }
+    return list;
+  };
+
+  const openEpisodePlayer = (ep: Episode) => {
     if (!show) return;
-    const text = encodeURIComponent(`Explore "${show.title}" on Spectra TV!`);
-    const url = encodeURIComponent(window.location.href);
-    window.open(`https://twitter.com/intent/tweet?text=${text}&url=${url}`, '_blank', 'noopener,noreferrer');
+    const sources = getEpisodeSources(ep);
+    if (sources.length === 0) return;
+    setActiveEpisodeModal({
+      title: `${show.title} - S${ep.season_number}E${ep.episode_number}: ${ep.title}`,
+      sources,
+      activeIndex: 0,
+    });
   };
 
   if (loading) {
@@ -99,7 +127,7 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
         <Film className="w-12 h-12 text-rose-500 mx-auto mb-4" />
         <h2 className="text-xl font-bold text-white mb-2">Series Not Found (404)</h2>
         <p className="text-sm text-neutral-400 mb-6">
-          The requested TV series slug does not exist or has not been published yet.
+          The requested TV series does not exist or has not been published yet.
         </p>
         <button
           onClick={() => onNavigate('/shows')}
@@ -114,30 +142,32 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
   const activeSeason = show.seasons?.find((s) => s.season_number === selectedSeasonNumber);
   const activeEpisodes = activeSeason?.episodes || [];
 
-  // Schema.org TVSeries structured data
   const jsonLdData = {
     '@context': 'https://schema.org',
     '@type': 'TVSeries',
     name: show.title,
     description: show.overview,
     genre: show.genres?.map((g) => g.name),
+    contentRating: show.content_rating,
     numberOfSeasons: show.seasons_count,
     numberOfEpisodes: show.episodes_count,
     startDate: show.release_year.toString(),
     endDate: show.end_year ? show.end_year.toString() : undefined,
     director: show.director ? { '@type': 'Person', name: show.director } : undefined,
     creator: show.creator ? { '@type': 'Person', name: show.creator } : undefined,
-    aggregateRating: show.imdb_rating > 0 ? {
-      '@type': 'AggregateRating',
-      ratingValue: show.imdb_rating,
-      bestRating: '10',
-      ratingCount: '1000'
-    } : undefined
+    aggregateRating:
+      show.imdb_rating > 0
+        ? {
+            '@type': 'AggregateRating',
+            ratingValue: show.imdb_rating,
+            bestRating: '10',
+            ratingCount: '1000',
+          }
+        : undefined,
   };
 
   return (
     <div className="min-h-screen pb-20">
-      {/* Schema.org JSON-LD Structured Data */}
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLdData) }}
@@ -159,10 +189,7 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
         <div className="absolute inset-0 bg-gradient-to-r from-neutral-950 via-neutral-950/60 to-transparent w-full md:w-2/3" />
       </div>
 
-      {/* Main Content Area */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-64 sm:-mt-80 relative z-10 space-y-12">
-        
-        {/* Breadcrumb Navigation */}
         <nav className="flex items-center gap-2 text-xs text-neutral-400 font-medium">
           <button onClick={() => onNavigate('/')} className="hover:text-white transition-colors cursor-pointer">
             Home
@@ -175,9 +202,7 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
           <span className="text-neutral-200 truncate">{show.title}</span>
         </nav>
 
-        {/* Hero Section: Poster + Show Specs */}
         <div className="flex flex-col md:flex-row gap-8 items-start">
-          
           {/* Poster Column */}
           <div className="w-48 sm:w-64 md:w-72 shrink-0 mx-auto md:mx-0">
             <div className="aspect-[3/4] w-full rounded-xl overflow-hidden bg-neutral-900 border border-neutral-800 shadow-2xl">
@@ -195,7 +220,6 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
               )}
             </div>
 
-            {/* Quick Trailer Button below poster */}
             {show.youtube_trailer_id && (
               <button
                 onClick={() => setActiveTrailerId(show.youtube_trailer_id!)}
@@ -206,41 +230,39 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
               </button>
             )}
 
-            {/* Social Sharing Actions */}
             <div className="mt-4 flex items-center justify-between gap-2 p-2 rounded-lg bg-neutral-900/60 border border-neutral-800 text-xs text-neutral-400">
               <span className="text-[11px] font-medium text-neutral-500 uppercase tracking-wider pl-1">Share</span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  onClick={handleCopyLink}
-                  className="p-1.5 rounded hover:bg-neutral-800 hover:text-white transition-colors cursor-pointer relative"
-                  title="Copy link"
-                >
-                  {copiedLink ? <Check className="w-4 h-4 text-emerald-400" /> : <Share2 className="w-4 h-4" />}
-                </button>
-                <button
-                  onClick={handleShareTwitter}
-                  className="px-2 py-1 rounded hover:bg-neutral-800 hover:text-white transition-colors cursor-pointer text-xs"
-                >
-                  X / Twitter
-                </button>
-              </div>
+              <button
+                onClick={handleCopyLink}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded hover:bg-neutral-800 hover:text-white transition-colors cursor-pointer"
+                title="Copy link"
+              >
+                {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
+                <span>{copiedLink ? 'Copied' : 'Copy Link'}</span>
+              </button>
             </div>
           </div>
 
           {/* Details Column */}
           <div className="flex-1 space-y-6">
-            
             <div>
-              {/* Unboxed Metadata (Zero-Pill Discipline) */}
               <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-neutral-400 font-medium mb-2">
                 {show.imdb_rating > 0 && (
-                  <span className="flex items-center gap-1 font-mono font-semibold text-amber-400">
-                    <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-                    <span>{show.imdb_rating.toFixed(1)} IMDb</span>
-                  </span>
+                  <>
+                    <span className="flex items-center gap-1 font-mono font-semibold text-amber-400">
+                      <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+                      <span>{show.imdb_rating.toFixed(1)} IMDb</span>
+                    </span>
+                    <span aria-hidden="true" className="text-neutral-600">·</span>
+                  </>
                 )}
-                <span aria-hidden="true" className="text-neutral-600">·</span>
                 <span>{show.release_year}{show.end_year ? `–${show.end_year}` : '–Present'}</span>
+                {show.content_rating && (
+                  <>
+                    <span aria-hidden="true" className="text-neutral-600">·</span>
+                    <span className="font-mono text-neutral-300">{show.content_rating}</span>
+                  </>
+                )}
                 <span aria-hidden="true" className="text-neutral-600">·</span>
                 <span>{show.seasons_count} {show.seasons_count === 1 ? 'Season' : 'Seasons'}</span>
                 <span aria-hidden="true" className="text-neutral-600">·</span>
@@ -251,7 +273,6 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
                 </span>
               </div>
 
-              {/* Title & Original Title */}
               <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight">
                 {show.title}
               </h1>
@@ -262,43 +283,36 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
               )}
             </div>
 
-            {/* Overview / Synopsis */}
             <div className="space-y-3">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">Overview</h3>
               <p className="text-sm sm:text-base text-neutral-300 leading-relaxed">
-                {show.full_description || show.overview}
+                {show.full_description || show.overview || 'No series overview has been added yet.'}
               </p>
             </div>
 
-            {/* Series Specifications Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 p-4 rounded-xl bg-neutral-900/50 border border-neutral-800/80 text-xs">
               <div>
                 <span className="text-neutral-500 block">Genres</span>
                 <span className="text-neutral-200 font-medium mt-0.5 block">
-                  {show.genres && show.genres.length > 0 ? show.genres.map(g => g.name).join(', ') : 'Drama'}
+                  {show.genres && show.genres.length > 0 ? show.genres.map((g) => g.name).join(', ') : 'Uncategorized'}
                 </span>
               </div>
-
               <div>
                 <span className="text-neutral-500 block">Country</span>
                 <span className="text-neutral-200 font-medium mt-0.5 block">{show.country || 'United States'}</span>
               </div>
-
               <div>
                 <span className="text-neutral-500 block">Language</span>
                 <span className="text-neutral-200 font-medium mt-0.5 block">{show.language || 'English'}</span>
               </div>
-
               <div>
                 <span className="text-neutral-500 block">Creator</span>
                 <span className="text-neutral-200 font-medium mt-0.5 block">{show.creator || 'N/A'}</span>
               </div>
-
               <div>
                 <span className="text-neutral-500 block">Director</span>
                 <span className="text-neutral-200 font-medium mt-0.5 block">{show.director || 'N/A'}</span>
               </div>
-
               <div>
                 <span className="text-neutral-500 block">Main Cast</span>
                 <span className="text-neutral-200 font-medium mt-0.5 block truncate" title={show.cast_members}>
@@ -306,7 +320,6 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
                 </span>
               </div>
             </div>
-
           </div>
         </div>
 
@@ -322,7 +335,6 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
               </p>
             </div>
 
-            {/* Season Selector Tabs */}
             {show.seasons && show.seasons.length > 0 && (
               <div className="flex items-center gap-1.5 p-1 bg-neutral-900 border border-neutral-800 rounded-lg overflow-x-auto no-scrollbar">
                 {show.seasons.map((s) => (
@@ -342,110 +354,120 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
             )}
           </div>
 
-          {/* Season Overview */}
           {activeSeason?.overview && (
-            <p className="text-xs sm:text-sm text-neutral-400 italic">
-              {activeSeason.overview}
-            </p>
+            <p className="text-xs sm:text-sm text-neutral-400 italic">{activeSeason.overview}</p>
           )}
 
-          {/* Episode List */}
           {activeEpisodes.length > 0 ? (
             <div className="space-y-3">
-              {activeEpisodes.map((ep) => (
-                <div
-                  key={ep.id}
-                  className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-4 rounded-xl bg-neutral-900/40 hover:bg-neutral-900 border border-neutral-800/80 transition-colors group"
-                >
-                  {/* Episode Number */}
-                  <div className="w-8 text-center text-sm font-mono font-bold text-neutral-500 shrink-0">
-                    {String(ep.episode_number).padStart(2, '0')}
-                  </div>
-
-                  {/* Thumbnail / Play Button */}
+              {activeEpisodes.map((ep) => {
+                const sources = getEpisodeSources(ep);
+                return (
                   <div
-                    onClick={() => ep.video_url && setActiveEpisodeVideo({ title: `${show.title} - S${ep.season_number}E${ep.episode_number}: ${ep.title}`, url: ep.video_url })}
-                    className="relative w-36 sm:w-44 aspect-video rounded-lg overflow-hidden bg-neutral-950 shrink-0 border border-neutral-800 cursor-pointer"
+                    key={ep.id}
+                    className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-4 rounded-xl bg-neutral-900/40 hover:bg-neutral-900 border border-neutral-800/80 transition-colors group"
                   >
-                    {ep.thumbnail_url || show.backdrop_url ? (
-                      <img
-                        src={ep.thumbnail_url || show.backdrop_url}
-                        alt={ep.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover transition-transform group-hover:scale-105"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-neutral-700">
-                        <Film className="w-6 h-6" />
-                      </div>
-                    )}
-                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                      <div className="w-8 h-8 rounded-full bg-rose-600 text-white flex items-center justify-center">
-                        <Play className="w-4 h-4 ml-0.5 fill-current" />
-                      </div>
+                    <div className="w-8 text-center text-sm font-mono font-bold text-neutral-500 shrink-0">
+                      {String(ep.episode_number).padStart(2, '0')}
                     </div>
-                  </div>
 
-                  {/* Episode Details */}
-                  <div className="flex-1 min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h4 className="text-sm font-semibold text-white group-hover:text-rose-400 transition-colors">
-                        {ep.title}
-                      </h4>
-                      {ep.runtime_minutes && (
-                        <span className="text-[11px] font-mono text-neutral-500">
-                          {ep.runtime_minutes}m
-                        </span>
+                    <div
+                      onClick={() => sources.length > 0 && openEpisodePlayer(ep)}
+                      className={`relative w-36 sm:w-44 aspect-video rounded-lg overflow-hidden bg-neutral-950 shrink-0 border border-neutral-800 ${
+                        sources.length > 0 ? 'cursor-pointer' : ''
+                      }`}
+                    >
+                      {ep.thumbnail_url || show.backdrop_url ? (
+                        <img
+                          src={ep.thumbnail_url || show.backdrop_url}
+                          alt={ep.title}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-neutral-700">
+                          <Film className="w-6 h-6" />
+                        </div>
                       )}
-                      {ep.release_date && (
-                        <span className="text-[11px] text-neutral-500">
-                          · {ep.release_date}
-                        </span>
+                      {sources.length > 0 && (
+                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                          <div className="w-8 h-8 rounded-full bg-rose-600 text-white flex items-center justify-center">
+                            <Play className="w-4 h-4 ml-0.5 fill-current" />
+                          </div>
+                        </div>
                       )}
                     </div>
-                    <p className="text-xs text-neutral-400 line-clamp-2 leading-relaxed">
-                      {ep.description || 'No episode synopsis provided.'}
-                    </p>
+
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h4 className="text-sm font-semibold text-white group-hover:text-rose-400 transition-colors">
+                          {ep.title}
+                        </h4>
+                        {ep.runtime_minutes > 0 && (
+                          <span className="text-[11px] font-mono text-neutral-500">
+                            {ep.runtime_minutes}m
+                          </span>
+                        )}
+                        {ep.quality && (
+                          <span className="text-[11px] font-mono text-neutral-400">
+                            · {ep.quality}
+                          </span>
+                        )}
+                        {ep.language && (
+                          <span className="text-[11px] text-neutral-400">
+                            · {ep.language}
+                          </span>
+                        )}
+                        {ep.release_date && (
+                          <span className="text-[11px] text-neutral-500">
+                            · {ep.release_date}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-neutral-400 line-clamp-2 leading-relaxed">
+                        {ep.description || 'No episode synopsis provided.'}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                      {sources.length > 0 && (
+                        <button
+                          onClick={() => openEpisodePlayer(ep)}
+                          className="px-3 py-1.5 rounded-md bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                          <span>Watch{sources.length > 1 ? ` (${sources.length})` : ''}</span>
+                        </button>
+                      )}
+
+                      {isSafeHttpUrl(ep.external_watch_link) && (
+                        <a
+                          href={ep.external_watch_link}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="p-1.5 rounded-md text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors"
+                          title="External Stream"
+                        >
+                          <ExternalLink className="w-4 h-4" />
+                        </a>
+                      )}
+
+                      {isSafeHttpUrl(ep.download_link) && (
+                        <a
+                          href={ep.download_link}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="p-1.5 rounded-md text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors"
+                          title="Authorized Download"
+                        >
+                          <Download className="w-4 h-4" />
+                        </a>
+                      )}
+                    </div>
                   </div>
-
-                  {/* Watch / Embed Links */}
-                  <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                    {ep.video_url && (
-                      <button
-                        onClick={() => setActiveEpisodeVideo({ title: `${show.title} - S${ep.season_number}E${ep.episode_number}: ${ep.title}`, url: ep.video_url! })}
-                        className="px-3 py-1.5 rounded-md bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
-                      >
-                        <Play className="w-3.5 h-3.5 fill-current" />
-                        <span>Watch</span>
-                      </button>
-                    )}
-
-                    {ep.external_watch_link && (
-                      <a
-                        href={ep.external_watch_link}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="p-1.5 rounded-md text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors"
-                        title="External Stream"
-                      >
-                        <ExternalLink className="w-4 h-4" />
-                      </a>
-                    )}
-
-                    {ep.download_link && (
-                      <a
-                        href={ep.download_link}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="p-1.5 rounded-md text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors"
-                        title="Authorized Download"
-                      >
-                        <Download className="w-4 h-4" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <div className="p-8 text-center rounded-xl bg-neutral-900/30 border border-neutral-800 text-neutral-400 text-xs">
@@ -454,7 +476,6 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
           )}
         </section>
 
-        {/* Related TV Series */}
         {show.related && show.related.length > 0 && (
           <section className="pt-6 border-t border-neutral-900">
             <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white mb-6">
@@ -465,16 +486,14 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
                 <ShowCard
                   key={rel.id}
                   show={rel}
-                  onSelect={(slug) => onNavigate(`/tv-show/${slug}`)}
+                  onSelect={(s) => onNavigate(`/tv-show/${s}`)}
                 />
               ))}
             </div>
           </section>
         )}
-
       </div>
 
-      {/* Trailer Modal */}
       {activeTrailerId && (
         <TrailerModal
           youtubeId={activeTrailerId}
@@ -482,37 +501,65 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
         />
       )}
 
-      {/* Episode Video Embed Modal */}
-      {activeEpisodeVideo && (
+      {activeEpisodeModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/90 backdrop-blur-md animate-in fade-in duration-200">
           <div className="relative w-full max-w-4xl bg-neutral-950 border border-neutral-800 rounded-2xl overflow-hidden shadow-2xl">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-neutral-800 bg-neutral-900/60">
-              <span className="text-xs font-semibold text-neutral-200 truncate pr-4">
-                {activeEpisodeVideo.title}
+            <div className="flex items-center justify-between px-4 py-3 border-b border-neutral-800 bg-neutral-900/60 gap-3">
+              <span className="text-xs font-semibold text-neutral-200 truncate">
+                {activeEpisodeModal.title}
               </span>
-              <button
-                onClick={() => setActiveEpisodeVideo(null)}
-                className="text-neutral-400 hover:text-white cursor-pointer"
-              >
-                ✕
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {activeEpisodeModal.sources.length > 1 &&
+                  activeEpisodeModal.sources.map((src, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() =>
+                        setActiveEpisodeModal({ ...activeEpisodeModal, activeIndex: idx })
+                      }
+                      className={`px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer ${
+                        activeEpisodeModal.activeIndex === idx
+                          ? 'bg-rose-600 text-white'
+                          : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'
+                      }`}
+                    >
+                      {src.label}
+                    </button>
+                  ))}
+                <button
+                  onClick={() => setActiveEpisodeModal(null)}
+                  className="text-neutral-400 hover:text-white cursor-pointer pl-2"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
             <div className="relative aspect-video w-full bg-black">
-              {activeEpisodeVideo.url.includes('youtube.com') || activeEpisodeVideo.url.includes('youtu.be') ? (
-                <iframe
-                  src={activeEpisodeVideo.url.replace('watch?v=', 'embed/')}
-                  title={activeEpisodeVideo.title}
-                  allowFullScreen
-                  className="w-full h-full border-0"
-                />
-              ) : (
-                <iframe
-                  src={activeEpisodeVideo.url}
-                  title={activeEpisodeVideo.title}
-                  allowFullScreen
-                  className="w-full h-full border-0"
-                />
-              )}
+              {(() => {
+                const current = activeEpisodeModal.sources[activeEpisodeModal.activeIndex];
+                if (!current) return null;
+                if (current.type === 'direct' || current.url.endsWith('.mp4')) {
+                  return (
+                    <video
+                      src={current.url}
+                      controls
+                      autoPlay
+                      className="w-full h-full"
+                    />
+                  );
+                }
+                const embedSrc =
+                  current.url.includes('youtube.com') || current.url.includes('youtu.be')
+                    ? formatYoutubeEmbed(current.url)
+                    : current.url;
+                return (
+                  <iframe
+                    src={embedSrc}
+                    title={activeEpisodeModal.title}
+                    allowFullScreen
+                    className="w-full h-full border-0"
+                  />
+                );
+              })()}
             </div>
           </div>
         </div>
