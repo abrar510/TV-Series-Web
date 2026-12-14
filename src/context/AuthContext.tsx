@@ -31,25 +31,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const checkAuth = async () => {
     setLoading(true);
     try {
-      const meRes = await adminApi.getMe();
-      if (meRes && meRes.user) {
-        setCsrfToken(meRes.csrfToken || null);
-        setUser(meRes.user);
-        setNeedsSetup(false);
-        return;
+      try {
+        const meRes = await adminApi.getMe();
+        if (meRes && meRes.user) {
+          setCsrfToken(meRes.csrfToken || null);
+          setUser(meRes.user);
+          setNeedsSetup(false);
+          return;
+        }
+      } catch {
+        setUser(null);
+        setCsrfToken(null);
       }
-    } catch {
-      setUser(null);
-      setCsrfToken(null);
-    }
 
-    try {
-      const status = await adminApi.getSetupStatus();
-      setNeedsSetup(Boolean(status.needsSetup));
-      setSetupSecretConfigured(Boolean(status.setupSecretConfigured));
-    } catch {
-      setNeedsSetup(false);
-      setSetupSecretConfigured(false);
+      try {
+        const status = await adminApi.getSetupStatus();
+        setNeedsSetup(Boolean(status.needsSetup));
+        setSetupSecretConfigured(Boolean(status.setupSecretConfigured));
+      } catch {
+        setNeedsSetup(false);
+        setSetupSecretConfigured(false);
+      }
     } finally {
       setLoading(false);
     }
