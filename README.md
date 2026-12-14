@@ -54,7 +54,7 @@ npx wrangler secret put ADMIN_SETUP_SECRET
 ### Step 3: Create the First Administrator Account
 
 **Option A — Browser Initial Setup (requires `ADMIN_SETUP_SECRET`)**
-1. Deploy your updated code and visit `https://tv-series-web.mdabrarkhondokar.workers.dev/admin/login`.
+1. Deploy your updated code and visit `https://tv-series-web.webseriesab.workers.dev/admin/login`.
 2. When the `admins` table is empty and `ADMIN_SETUP_SECRET` is configured, enter your Setup Secret, Display Name, Email, and Password (min 8 chars).
 3. Once the first admin is created, `/api/admin/setup` permanently locks (`403`).
 
@@ -98,7 +98,7 @@ npm run admin:create -- --email "you@example.com" --password "YourStrongPassword
 
 ## 4. Instant Live Sync (AI Studio Preview -> Live Cloudflare Website)
 
-Because AI Studio Preview writes to local SQLite (`data/database.sqlite`) while your production site (`https://tv-series-web.mdabrarkhondokar.workers.dev`) reads from Cloudflare D1 (`tv-series-db`), an automatic server-to-server Live Sync Bridge is built into `server/routes.ts` and `worker/index.ts` (`POST /api/admin/sync`).
+Because AI Studio Preview writes to local SQLite (`data/database.sqlite`) while your production site (`https://tv-series-web.webseriesab.workers.dev`) reads from Cloudflare D1 (`tv-series-db`), an automatic server-to-server Live Sync Bridge is built into `server/routes.ts` and `worker/index.ts` (`POST /api/admin/sync`).
 
 1. Deploy your updated repository and apply D1 migrations (`npx wrangler d1 migrations apply tv-series-db --remote`).
 2. Generate a random secret (`>= 16` characters) and store it on your Cloudflare Worker:
@@ -106,7 +106,7 @@ Because AI Studio Preview writes to local SQLite (`data/database.sqlite`) while 
    npx wrangler secret put LIVE_SYNC_SECRET
    ```
 3. Set the following in AI Studio Environment Variables (or local `.env`):
-   - `LIVE_SITE_URL="https://tv-series-web.mdabrarkhondokar.workers.dev"`
+   - `LIVE_SITE_URL="https://tv-series-web.webseriesab.workers.dev"`
    - `LIVE_SYNC_SECRET="<exact-same-secret>"`
 4. Every series, season, episode, genre, media URL, and setting you create, edit, or delete in AI Studio immediately syncs live to Cloudflare D1. Use **Sync All Local Data to Live Site** in **Admin Overview** to push existing local items at any time.
 
