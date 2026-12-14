@@ -529,6 +529,276 @@ async function authenticateAdmin(
 }
 
 // -----------------------------------------------------------------------------
+// SAFE NON-DESTRUCTIVE D1 SCHEMA BOOTSTRAP
+// -----------------------------------------------------------------------------
+
+let d1SchemaReady: Promise<void> | null = null;
+
+async function ensureD1Schema(db: D1Database): Promise<void> {
+  if (d1SchemaReady) {
+    try {
+      await d1SchemaReady;
+      return;
+    } catch {
+      d1SchemaReady = null;
+    }
+  }
+
+  d1SchemaReady = (async () => {
+    const { results: existingTables } = await db
+      .prepare(
+        `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (
+          'admins', 'admin_sessions', 'login_attempts', 'tv_shows',
+          'genres', 'tv_show_genres', 'seasons', 'episodes', 'site_settings', 'media_assets'
+        )`
+      )
+      .all<{ name: string }>();
+
+    const tableSet = new Set((existingTables || []).map((r) => r.name));
+    const hasAllTables =
+      tableSet.has('admins') &&
+      tableSet.has('admin_sessions') &&
+      tableSet.has('login_attempts') &&
+      tableSet.has('tv_shows') &&
+      tableSet.has('genres') &&
+      tableSet.has('tv_show_genres') &&
+      tableSet.has('seasons') &&
+      tableSet.has('episodes') &&
+      tableSet.has('site_settings') &&
+      tableSet.has('media_assets');
+
+    if (!hasAllTables) {
+      const ddlStatements = [
+        `CREATE TABLE IF NOT EXISTS admins (
+          id TEXT PRIMARY KEY,
+          email TEXT UNIQUE NOT NULL,
+          password_hash TEXT NOT NULL,
+          display_name TEXT NOT NULL,
+          role TEXT DEFAULT 'admin',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )`,
+        `CREATE TABLE IF NOT EXISTS admin_sessions (
+          id TEXT PRIMARY KEY,
+          admin_id TEXT NOT NULL,
+          token TEXT UNIQUE NOT NULL,
+          ip_address TEXT,
+          user_agent TEXT,
+          expires_at TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          csrf_token TEXT,
+          FOREIGN KEY (admin_id) REFERENCES admins(id) ON DELETE CASCADE
+        )`,
+        `CREATE TABLE IF NOT EXISTS login_attempts (
+          id TEXT PRIMARY KEY,
+          ip_address TEXT NOT NULL,
+          attempt_time TEXT NOT NULL
+        )`,
+        `CREATE TABLE IF NOT EXISTS tv_shows (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          slug TEXT UNIQUE NOT NULL,
+          original_title TEXT,
+          overview TEXT,
+          full_description TEXT,
+          release_year INTEGER NOT NULL,
+          end_year INTEGER,
+          status TEXT DEFAULT 'Ongoing',
+          content_rating TEXT DEFAULT 'TV-MA',
+          country TEXT DEFAULT 'United States',
+          language TEXT DEFAULT 'English',
+          imdb_rating REAL DEFAULT 0.0,
+          seasons_count INTEGER DEFAULT 0,
+          episodes_count INTEGER DEFAULT 0,
+          cast_members TEXT,
+          director TEXT,
+          creator TEXT,
+          poster_url TEXT,
+          backdrop_url TEXT,
+          youtube_trailer_id TEXT,
+          seo_title TEXT,
+          seo_meta_description TEXT,
+          keywords TEXT,
+          is_featured INTEGER DEFAULT 0,
+          is_trending INTEGER DEFAULT 0,
+          is_published INTEGER DEFAULT 1,
+          view_count INTEGER DEFAULT 0,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )`,
+        `CREATE TABLE IF NOT EXISTS genres (
+          id TEXT PRIMARY KEY,
+          name TEXT UNIQUE NOT NULL,
+          slug TEXT UNIQUE NOT NULL,
+          description TEXT
+        )`,
+        `CREATE TABLE IF NOT EXISTS tv_show_genres (
+          tv_show_id TEXT NOT NULL,
+          genre_id TEXT NOT NULL,
+          PRIMARY KEY (tv_show_id, genre_id),
+          FOREIGN KEY (tv_show_id) REFERENCES tv_shows(id) ON DELETE CASCADE,
+          FOREIGN KEY (genre_id) REFERENCES genres(id) ON DELETE CASCADE
+        )`,
+        `CREATE TABLE IF NOT EXISTS seasons (
+          id TEXT PRIMARY KEY,
+          tv_show_id TEXT NOT NULL,
+          season_number INTEGER NOT NULL,
+          title TEXT,
+          overview TEXT,
+          poster_url TEXT,
+          release_date TEXT,
+          episode_count INTEGER DEFAULT 0,
+          display_order INTEGER DEFAULT 1,
+          is_published INTEGER DEFAULT 1,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          FOREIGN KEY (tv_show_id) REFERENCES tv_shows(id) ON DELETE CASCADE,
+          UNIQUE (tv_show_id, season_number)
+        )`,
+        `CREATE TABLE IF NOT EXISTS episodes (
+          id TEXT PRIMARY KEY,
+          season_id TEXT NOT NULL,
+          tv_show_id TEXT NOT NULL,
+          episode_number INTEGER NOT NULL,
+          season_number INTEGER NOT NULL,
+          title TEXT NOT NULL,
+          description TEXT,
+          thumbnail_url TEXT,
+          release_date TEXT,
+          runtime_minutes INTEGER DEFAULT 45,
+          language TEXT DEFAULT 'English',
+          quality TEXT DEFAULT '1080p',
+          video_source_type TEXT DEFAULT 'embed',
+          video_url TEXT,
+          external_watch_link TEXT,
+          download_link TEXT,
+          video_sources TEXT DEFAULT '[]',
+          display_order INTEGER DEFAULT 1,
+          is_published INTEGER DEFAULT 1,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          FOREIGN KEY (season_id) REFERENCES seasons(id) ON DELETE CASCADE,
+          FOREIGN KEY (tv_show_id) REFERENCES tv_shows(id) ON DELETE CASCADE,
+          UNIQUE (season_id, episode_number)
+        )`,
+        `CREATE TABLE IF NOT EXISTS site_settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )`,
+        `CREATE TABLE IF NOT EXISTS media_assets (
+          id TEXT PRIMARY KEY,
+          storage_key TEXT UNIQUE NOT NULL,
+          url TEXT NOT NULL,
+          filename TEXT NOT NULL,
+          mime_type TEXT NOT NULL,
+          size_bytes INTEGER NOT NULL DEFAULT 0,
+          storage_provider TEXT NOT NULL DEFAULT 'external',
+          created_at TEXT NOT NULL
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_tv_shows_slug ON tv_shows(slug)`,
+        `CREATE INDEX IF NOT EXISTS idx_tv_shows_published ON tv_shows(is_published)`,
+        `CREATE INDEX IF NOT EXISTS idx_tv_shows_featured ON tv_shows(is_featured)`,
+        `CREATE INDEX IF NOT EXISTS idx_tv_shows_trending ON tv_shows(is_trending)`,
+        `CREATE INDEX IF NOT EXISTS idx_tv_shows_updated ON tv_shows(updated_at)`,
+        `CREATE INDEX IF NOT EXISTS idx_seasons_show ON seasons(tv_show_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_episodes_season ON episodes(season_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_episodes_show ON episodes(tv_show_id)`,
+        `CREATE INDEX IF NOT EXISTS idx_episodes_order ON episodes(season_id, display_order, episode_number)`,
+        `CREATE INDEX IF NOT EXISTS idx_login_attempts_ip ON login_attempts(ip_address, attempt_time)`,
+        `CREATE INDEX IF NOT EXISTS idx_admin_sessions_token ON admin_sessions(token)`,
+        `CREATE INDEX IF NOT EXISTS idx_admin_sessions_expires ON admin_sessions(expires_at)`,
+        `CREATE INDEX IF NOT EXISTS idx_media_assets_created ON media_assets(created_at)`,
+      ];
+      await db.batch(ddlStatements.map((sql) => db.prepare(sql)));
+    }
+
+    const getCols = async (table: string): Promise<Set<string>> => {
+      const res = await db.prepare(`PRAGMA table_info(${table})`).all<{ name: string }>();
+      return new Set((res.results || []).map((r) => String(r.name)));
+    };
+
+    const [showCols, epCols, sessCols] = await Promise.all([
+      getCols('tv_shows'),
+      getCols('episodes'),
+      getCols('admin_sessions'),
+    ]);
+
+    const alterStatements: string[] = [];
+    if (!showCols.has('content_rating')) {
+      alterStatements.push("ALTER TABLE tv_shows ADD COLUMN content_rating TEXT DEFAULT 'TV-MA'");
+    }
+    if (!epCols.has('language')) {
+      alterStatements.push("ALTER TABLE episodes ADD COLUMN language TEXT DEFAULT 'English'");
+    }
+    if (!epCols.has('quality')) {
+      alterStatements.push("ALTER TABLE episodes ADD COLUMN quality TEXT DEFAULT '1080p'");
+    }
+    if (!epCols.has('video_sources')) {
+      alterStatements.push("ALTER TABLE episodes ADD COLUMN video_sources TEXT DEFAULT '[]'");
+    }
+    if (!sessCols.has('csrf_token')) {
+      alterStatements.push('ALTER TABLE admin_sessions ADD COLUMN csrf_token TEXT');
+    }
+    for (const alterSql of alterStatements) {
+      try {
+        await db.prepare(alterSql).run();
+      } catch (e: any) {
+        if (!String(e?.message || '').toLowerCase().includes('duplicate column')) throw e;
+      }
+    }
+
+    const genreCountRow = await db.prepare('SELECT COUNT(*) as c FROM genres').first<{ c: number }>();
+    if ((genreCountRow?.c || 0) === 0) {
+      const defaultGenres = [
+        ['genre-action', 'Action', 'action', 'High-octane excitement and combat'],
+        ['genre-drama', 'Drama', 'drama', 'Intense narrative and human conflict'],
+        ['genre-scifi', 'Sci-Fi', 'sci-fi', 'Futuristic concepts and interstellar journeys'],
+        ['genre-crime', 'Crime', 'crime', 'Detectives, heists, syndicates and mysteries'],
+        ['genre-thriller', 'Thriller', 'thriller', 'Suspenseful and psychological intrigue'],
+        ['genre-fantasy', 'Fantasy', 'fantasy', 'Mythical realms, magic, and epic lore'],
+        ['genre-comedy', 'Comedy', 'comedy', 'Humor, satire, and lighthearted entertainment'],
+        ['genre-mystery', 'Mystery', 'mystery', 'Puzzles, secrets, and investigations'],
+      ];
+      await db.batch(
+        defaultGenres.map((g) =>
+          db.prepare('INSERT OR IGNORE INTO genres (id, name, slug, description) VALUES (?, ?, ?, ?)').bind(...g)
+        )
+      );
+    }
+
+    const settingsCountRow = await db.prepare('SELECT COUNT(*) as c FROM site_settings').first<{ c: number }>();
+    if ((settingsCountRow?.c || 0) < 8) {
+      const now = '2026-01-01T00:00:00.000Z';
+      const defaultSettings: Array<[string, string]> = [
+        ['site_name', 'Spectra TV'],
+        ['site_tagline', 'Prestige TV Series & Episodes Catalog'],
+        ['site_description', 'Streamlined discovery for modern television series, seasons, trailers, and episode guides.'],
+        ['contact_email', 'contact@spectratv.com'],
+        ['footer_text', '© 2026 Spectra TV Catalog. All rights reserved.'],
+        ['enable_downloads', 'true'],
+        ['default_trailer_youtube_id', ''],
+        ['primary_accent_color', '#e11d48'],
+      ];
+      await db.batch(
+        defaultSettings.map(([k, v]) =>
+          db
+            .prepare('INSERT OR IGNORE INTO site_settings (key, value, updated_at) VALUES (?, ?, ?)')
+            .bind(k, v, now)
+        )
+      );
+    }
+  })();
+
+  try {
+    await d1SchemaReady;
+  } catch (err) {
+    d1SchemaReady = null;
+    throw err;
+  }
+}
+
+// -----------------------------------------------------------------------------
 // WORKER ROUTER
 // -----------------------------------------------------------------------------
 
@@ -538,7 +808,7 @@ export default {
     const pathname = url.pathname;
     const method = request.method.toUpperCase();
 
-    const requireDb = (): D1Database | Response => {
+    const requireDb = async (): Promise<D1Database | Response> => {
       if (!env.DB) {
         return jsonResponse(
           {
@@ -549,6 +819,7 @@ export default {
           503
         );
       }
+      await ensureD1Schema(env.DB);
       return env.DB;
     };
 
@@ -557,7 +828,7 @@ export default {
       // SEO: /sitemap.xml & /robots.txt (both root and /api/*)
       // =======================================================================
       if ((pathname === '/sitemap.xml' || pathname === '/api/sitemap.xml') && method === 'GET') {
-        const dbOrRes = requireDb();
+        const dbOrRes = await requireDb();
         if (dbOrRes instanceof Response) return dbOrRes;
         const baseUrl = `${url.protocol}//${url.host}`;
         const { results } = await dbOrRes
@@ -618,7 +889,7 @@ export default {
       // PUBLIC CATALOG ENDPOINTS
       // =======================================================================
       if (pathname === '/api/settings/public' && method === 'GET') {
-        const dbOrRes = requireDb();
+        const dbOrRes = await requireDb();
         if (dbOrRes instanceof Response) return dbOrRes;
         const { results } = await dbOrRes.prepare('SELECT key, value FROM site_settings').all<{ key: string; value: string }>();
         const settings: Record<string, string> = {};
@@ -631,7 +902,7 @@ export default {
       }
 
       if (pathname === '/api/genres' && method === 'GET') {
-        const dbOrRes = requireDb();
+        const dbOrRes = await requireDb();
         if (dbOrRes instanceof Response) return dbOrRes;
         const { results } = await dbOrRes
           .prepare(
@@ -647,7 +918,7 @@ export default {
       }
 
       if (pathname === '/api/search' && method === 'GET') {
-        const dbOrRes = requireDb();
+        const dbOrRes = await requireDb();
         if (dbOrRes instanceof Response) return dbOrRes;
         const q = (url.searchParams.get('q') || '').trim();
         if (!q || q.length < 2) return jsonResponse([]);
@@ -666,7 +937,7 @@ export default {
       }
 
       if (pathname === '/api/episodes/recent' && method === 'GET') {
-        const dbOrRes = requireDb();
+        const dbOrRes = await requireDb();
         if (dbOrRes instanceof Response) return dbOrRes;
         const limit = Math.min(20, Math.max(1, parseInt(url.searchParams.get('limit') || '10', 10) || 10));
         const { results } = await dbOrRes
@@ -689,7 +960,7 @@ export default {
 
       // Public Shows / Series list: GET /api/shows or /api/series
       if ((pathname === '/api/shows' || pathname === '/api/series') && method === 'GET') {
-        const dbOrRes = requireDb();
+        const dbOrRes = await requireDb();
         if (dbOrRes instanceof Response) return dbOrRes;
 
         const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
@@ -776,7 +1047,7 @@ export default {
       // Public Show sub-routes & detail: /api/shows/:slug[/seasons|/episodes] or /api/series/:slug[...]
       const showRouteMatch = pathname.match(/^\/api\/(?:shows|series)\/([^/]+)(?:\/(seasons|episodes))?$/);
       if (showRouteMatch && method === 'GET') {
-        const dbOrRes = requireDb();
+        const dbOrRes = await requireDb();
         if (dbOrRes instanceof Response) return dbOrRes;
         const slug = decodeURIComponent(showRouteMatch[1]);
         const sub = showRouteMatch[2];
@@ -863,7 +1134,7 @@ export default {
       // ADMIN AUTHENTICATION ENDPOINTS
       // =======================================================================
       if (pathname === '/api/admin/setup-status' && method === 'GET') {
-        const dbOrRes = requireDb();
+        const dbOrRes = await requireDb();
         if (dbOrRes instanceof Response) return dbOrRes;
         const row = await dbOrRes.prepare('SELECT COUNT(*) as count FROM admins').first<{ count: number }>();
         const count = row ? row.count : 0;
@@ -879,7 +1150,7 @@ export default {
         if (!isValidSameOrigin(request)) {
           return jsonResponse({ error: 'Forbidden: Cross-origin request blocked' }, 403);
         }
-        const dbOrRes = requireDb();
+        const dbOrRes = await requireDb();
         if (dbOrRes instanceof Response) return dbOrRes;
 
         const row = await dbOrRes.prepare('SELECT COUNT(*) as count FROM admins').first<{ count: number }>();
@@ -958,7 +1229,7 @@ export default {
         if (!isValidSameOrigin(request)) {
           return jsonResponse({ error: 'Forbidden: Cross-origin request blocked' }, 403);
         }
-        const dbOrRes = requireDb();
+        const dbOrRes = await requireDb();
         if (dbOrRes instanceof Response) return dbOrRes;
 
         const ip = getClientIp(request);
@@ -1055,7 +1326,7 @@ export default {
           return jsonResponse({ error: 'Unauthorized: Invalid sync secret' }, 401);
         }
 
-        const dbOrRes = requireDb();
+        const dbOrRes = await requireDb();
         if (dbOrRes instanceof Response) return dbOrRes;
 
         const body = await readJsonBody(request);
@@ -1420,7 +1691,7 @@ export default {
       // PROTECTED ADMIN ROUTES
       // =======================================================================
       if (pathname.startsWith('/api/admin/')) {
-        const dbOrRes = requireDb();
+        const dbOrRes = await requireDb();
         if (dbOrRes instanceof Response) return dbOrRes;
 
         const auth = await authenticateAdmin(request, dbOrRes);

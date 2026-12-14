@@ -237,11 +237,13 @@ export const AdminLogin: React.FC<AdminLoginProps> = ({ onNavigate }) => {
                 Public administrator registration is disabled for security. Configure{' '}
                 <code className="text-rose-400 font-mono">ADMIN_SETUP_SECRET</code> on your server before creating the first administrator:
               </p>
-              <div className="p-3 rounded-lg bg-neutral-900 border border-neutral-800 font-mono text-[11px] text-neutral-300 space-y-1 overflow-x-auto">
-                <div className="text-neutral-500"># Cloudflare Workers:</div>
+              <div className="p-3 rounded-lg bg-neutral-900 border border-neutral-800 font-mono text-[11px] text-neutral-300 space-y-1.5 overflow-x-auto">
+                <div className="text-neutral-500"># Cloudflare Dashboard (no CLI needed):</div>
+                <div className="font-sans text-neutral-300">
+                  Workers &amp; Pages → tv-series-web → Settings → Variables and Secrets → Add Secret <code className="text-rose-400 font-mono">ADMIN_SETUP_SECRET</code>
+                </div>
+                <div className="text-neutral-500 pt-1"># Or via Wrangler CLI:</div>
                 <div>npx wrangler secret put ADMIN_SETUP_SECRET</div>
-                <div className="text-neutral-500 pt-1"># Or create directly via CLI:</div>
-                <div>npm run admin:create -- --email you@domain.com --password YourPassword --sql-only</div>
               </div>
             </div>
           )
