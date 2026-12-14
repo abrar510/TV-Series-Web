@@ -34,7 +34,7 @@
   //   {
   //     "binding": "DB",
   //     "database_name": "tv-series-db",
-  //     "database_id": "PASTE_REAL_TV_SERIES_DB_UUID_HERE",
+  //     "database_id": "90607aac-55f2-4fc1-9b9b-182fab130eac",
   //     "migrations_dir": "migrations"
   //   }
   // ]
