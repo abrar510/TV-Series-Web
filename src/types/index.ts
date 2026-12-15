@@ -60,6 +60,9 @@ export interface Season {
   title: string;
   overview?: string;
   poster_url?: string;
+  all_episodes_watch_url?: string;
+  all_episodes_external_url?: string;
+  download_link?: string;
   release_date?: string;
   episode_count: number;
   display_order: number;

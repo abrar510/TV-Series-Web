@@ -48,6 +48,20 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
   } | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
+  const isEmbeddableStreamUrl = (url?: string): boolean => {
+    if (!url || !isSafeHttpUrl(url)) return false;
+    const lower = url.toLowerCase();
+    return (
+      lower.includes('youtube.com') ||
+      lower.includes('youtu.be') ||
+      lower.endsWith('.mp4') ||
+      lower.endsWith('.webm') ||
+      lower.endsWith('.m3u8') ||
+      lower.endsWith('.ogg') ||
+      lower.includes('/embed')
+    );
+  };
+
   useEffect(() => {
     let isMounted = true;
     setLoading(true);
@@ -142,6 +156,31 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
 
   const activeSeason = show.seasons?.find((s) => s.season_number === selectedSeasonNumber);
   const activeEpisodes = activeSeason?.episodes || [];
+  const allEpisodesWatchUrl = activeSeason?.all_episodes_watch_url;
+  const allEpisodesExternalUrl = activeSeason?.all_episodes_external_url;
+  const allEpisodesDownloadUrl = activeSeason?.download_link;
+  const hasAllEpisodesWatch = isSafeHttpUrl(allEpisodesWatchUrl);
+  const hasAllEpisodesExternal = isSafeHttpUrl(allEpisodesExternalUrl);
+  const hasAllEpisodesDownload = isSafeHttpUrl(allEpisodesDownloadUrl);
+  const hasAnyAllEpisodesLink = hasAllEpisodesWatch || hasAllEpisodesExternal || hasAllEpisodesDownload;
+
+  const openAllEpisodesPlayer = () => {
+    if (!show || !allEpisodesWatchUrl || !isSafeHttpUrl(allEpisodesWatchUrl)) return;
+    const lower = allEpisodesWatchUrl.toLowerCase();
+    const type: VideoSource['type'] =
+      lower.includes('youtube.com') || lower.includes('youtu.be')
+        ? 'youtube'
+        : lower.endsWith('.mp4') || lower.endsWith('.webm') || lower.endsWith('.ogg')
+        ? 'direct'
+        : lower.endsWith('.m3u8')
+        ? 'hls'
+        : 'embed';
+    setActiveEpisodeModal({
+      title: `${show.title} - Season ${activeSeason?.season_number || selectedSeasonNumber}: All Episodes`,
+      sources: [{ label: 'All Episodes', type, url: allEpisodesWatchUrl }],
+      activeIndex: 0,
+    });
+  };
 
   const jsonLdData = {
     '@context': 'https://schema.org',
@@ -357,8 +396,161 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
             <p className="text-xs sm:text-sm text-neutral-400 italic">{activeSeason.overview}</p>
           )}
 
+          <div className="space-y-3">
+            {(activeEpisodes.length > 0 || hasAnyAllEpisodesLink) && activeSeason && (
+              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-4 rounded-xl bg-neutral-900/40 hover:bg-neutral-900 border border-neutral-800/80 transition-colors group">
+                <div className="w-8 text-center text-xs font-mono font-bold text-neutral-500 shrink-0">
+                  ALL
+                </div>
+
+                {hasAllEpisodesWatch && !isEmbeddableStreamUrl(allEpisodesWatchUrl) ? (
+                  <a
+                    href={allEpisodesWatchUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="relative w-36 sm:w-44 aspect-video rounded-lg overflow-hidden bg-neutral-950 shrink-0 border border-neutral-800 cursor-pointer block"
+                  >
+                    <SmartImage
+                      src={activeSeason.poster_url || show.backdrop_url}
+                      fallbackSrc={show.poster_url}
+                      alt="All Episodes"
+                      className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                      fallback={
+                        <div className="w-full h-full flex items-center justify-center text-neutral-700">
+                          <Film className="w-6 h-6" />
+                        </div>
+                      }
+                    />
+                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                      <div className="w-8 h-8 rounded-full bg-rose-600 text-white flex items-center justify-center">
+                        <Play className="w-4 h-4 ml-0.5 fill-current" />
+                      </div>
+                    </div>
+                  </a>
+                ) : (
+                  <div
+                    onClick={() => hasAllEpisodesWatch && openAllEpisodesPlayer()}
+                    className={`relative w-36 sm:w-44 aspect-video rounded-lg overflow-hidden bg-neutral-950 shrink-0 border border-neutral-800 ${
+                      hasAllEpisodesWatch ? 'cursor-pointer' : ''
+                    }`}
+                  >
+                    <SmartImage
+                      src={activeSeason.poster_url || show.backdrop_url}
+                      fallbackSrc={show.poster_url}
+                      alt="All Episodes"
+                      className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                      fallback={
+                        <div className="w-full h-full flex items-center justify-center text-neutral-700">
+                          <Film className="w-6 h-6" />
+                        </div>
+                      }
+                    />
+                    {hasAllEpisodesWatch && (
+                      <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                        <div className="w-8 h-8 rounded-full bg-rose-600 text-white flex items-center justify-center">
+                          <Play className="w-4 h-4 ml-0.5 fill-current" />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex-1 min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h4 className="text-sm font-semibold text-white group-hover:text-rose-400 transition-colors">
+                      All Episodes
+                    </h4>
+                    <span className="text-[11px] font-mono text-neutral-500">
+                      {activeEpisodes.length} {activeEpisodes.length === 1 ? 'Episode' : 'Episodes'}
+                    </span>
+                    {show.language && (
+                      <span className="text-[11px] text-neutral-400">
+                        · {show.language}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-neutral-400 line-clamp-2 leading-relaxed">
+                    {activeSeason.overview || `Complete Season ${activeSeason.season_number} episode collection.`}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                  {hasAllEpisodesWatch ? (
+                    isEmbeddableStreamUrl(allEpisodesWatchUrl) ? (
+                      <button
+                        type="button"
+                        onClick={openAllEpisodesPlayer}
+                        className="px-3 py-1.5 rounded-md bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>Watch</span>
+                      </button>
+                    ) : (
+                      <a
+                        href={allEpisodesWatchUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1.5 rounded-md bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-medium flex items-center gap-1.5 transition-colors"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>Watch</span>
+                      </a>
+                    )
+                  ) : (
+                    <button
+                      type="button"
+                      disabled
+                      className="px-3 py-1.5 rounded-md bg-neutral-800/50 text-neutral-500 text-xs font-medium flex items-center gap-1.5 opacity-60 cursor-not-allowed"
+                      title="All Episodes Watch URL not added yet"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>Watch</span>
+                    </button>
+                  )}
+
+                  {hasAllEpisodesExternal ? (
+                    <a
+                      href={allEpisodesExternalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-1.5 rounded-md text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors"
+                      title="All Episodes External Stream"
+                    >
+                      <ExternalLink className="w-4 h-4" />
+                    </a>
+                  ) : (
+                    <span
+                      className="p-1.5 rounded-md text-neutral-600 opacity-50 cursor-not-allowed"
+                      title="All Episodes External Stream URL not added yet"
+                    >
+                      <ExternalLink className="w-4 h-4" />
+                    </span>
+                  )}
+
+                  {hasAllEpisodesDownload ? (
+                    <a
+                      href={allEpisodesDownloadUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-1.5 rounded-md text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors"
+                      title="All Episodes Download"
+                    >
+                      <Download className="w-4 h-4" />
+                    </a>
+                  ) : (
+                    <span
+                      className="p-1.5 rounded-md text-neutral-600 opacity-50 cursor-not-allowed"
+                      title="All Episodes Download URL not added yet"
+                    >
+                      <Download className="w-4 h-4" />
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
           {activeEpisodes.length > 0 ? (
-            <div className="space-y-3">
+            <>
               {activeEpisodes.map((ep) => {
                 const sources = getEpisodeSources(ep);
                 return (
@@ -465,12 +657,13 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
                   </div>
                 );
               })}
-            </div>
+            </>
           ) : (
             <div className="p-8 text-center rounded-xl bg-neutral-900/30 border border-neutral-800 text-neutral-400 text-xs">
               No episodes have been published for this season yet.
             </div>
           )}
+          </div>
         </section>
 
         {show.related && show.related.length > 0 && (

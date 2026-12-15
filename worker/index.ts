@@ -646,6 +646,9 @@ async function ensureD1Schema(db: D1Database): Promise<void> {
           title TEXT,
           overview TEXT,
           poster_url TEXT,
+          all_episodes_watch_url TEXT,
+          all_episodes_external_url TEXT,
+          download_link TEXT,
           release_date TEXT,
           episode_count INTEGER DEFAULT 0,
           display_order INTEGER DEFAULT 1,
@@ -718,10 +721,11 @@ async function ensureD1Schema(db: D1Database): Promise<void> {
       return new Set((res.results || []).map((r) => String(r.name)));
     };
 
-    const [showCols, epCols, sessCols] = await Promise.all([
+    const [showCols, epCols, sessCols, seasonCols] = await Promise.all([
       getCols('tv_shows'),
       getCols('episodes'),
       getCols('admin_sessions'),
+      getCols('seasons'),
     ]);
 
     const alterStatements: string[] = [];
@@ -739,6 +743,15 @@ async function ensureD1Schema(db: D1Database): Promise<void> {
     }
     if (!sessCols.has('csrf_token')) {
       alterStatements.push('ALTER TABLE admin_sessions ADD COLUMN csrf_token TEXT');
+    }
+    if (!seasonCols.has('all_episodes_watch_url')) {
+      alterStatements.push('ALTER TABLE seasons ADD COLUMN all_episodes_watch_url TEXT');
+    }
+    if (!seasonCols.has('all_episodes_external_url')) {
+      alterStatements.push('ALTER TABLE seasons ADD COLUMN all_episodes_external_url TEXT');
+    }
+    if (!seasonCols.has('download_link')) {
+      alterStatements.push('ALTER TABLE seasons ADD COLUMN download_link TEXT');
     }
     for (const alterSql of alterStatements) {
       try {
@@ -1451,19 +1464,28 @@ export default {
 
         const upsertSeasonRow = async (sea: any) => {
           if (!sea?.id || !sea?.tv_show_id) return;
-          if (!isSafeMediaUrl(sea.poster_url)) throw new Error('Unsafe season poster URL');
+          if (
+            !isSafeMediaUrl(sea.poster_url) ||
+            !isSafeExternalUrl(sea.all_episodes_watch_url) ||
+            !isSafeExternalUrl(sea.all_episodes_external_url) ||
+            !isSafeExternalUrl(sea.download_link)
+          ) {
+            throw new Error('Unsafe season URL');
+          }
           const sNum = Math.max(1, parseInt(sea.season_number, 10) || 1);
           await dbOrRes
             .prepare(
               `INSERT INTO seasons (
-                id, tv_show_id, season_number, title, overview, poster_url, release_date,
+                id, tv_show_id, season_number, title, overview, poster_url,
+                all_episodes_watch_url, all_episodes_external_url, download_link, release_date,
                 episode_count, display_order, is_published, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
               ON CONFLICT(id) DO UPDATE SET
                 season_number = excluded.season_number, title = excluded.title, overview = excluded.overview,
-                poster_url = excluded.poster_url, release_date = excluded.release_date,
-                display_order = excluded.display_order, is_published = excluded.is_published,
-                updated_at = excluded.updated_at`
+                poster_url = excluded.poster_url, all_episodes_watch_url = excluded.all_episodes_watch_url,
+                all_episodes_external_url = excluded.all_episodes_external_url, download_link = excluded.download_link,
+                release_date = excluded.release_date, display_order = excluded.display_order,
+                is_published = excluded.is_published, updated_at = excluded.updated_at`
             )
             .bind(
               String(sea.id),
@@ -1472,6 +1494,9 @@ export default {
               String(sea.title || `Season ${sNum}`).trim(),
               String(sea.overview || '').trim(),
               normalizeMediaUrl(sea.poster_url),
+              String(sea.all_episodes_watch_url || '').trim(),
+              String(sea.all_episodes_external_url || '').trim(),
+              String(sea.download_link || '').trim(),
               String(sea.release_date || '').trim(),
               parseInt(sea.episode_count, 10) || 0,
               parseInt(sea.display_order, 10) || sNum,
@@ -2058,12 +2083,30 @@ export default {
         // POST /api/admin/seasons
         if (pathname === '/api/admin/seasons' && method === 'POST') {
           const body = await readJsonBody(request);
-          const { tv_show_id, season_number, title, overview, poster_url, release_date, is_published } = body || {};
+          const {
+            tv_show_id,
+            season_number,
+            title,
+            overview,
+            poster_url,
+            all_episodes_watch_url,
+            all_episodes_external_url,
+            download_link,
+            release_date,
+            is_published,
+          } = body || {};
           if (!tv_show_id || !season_number) {
             return jsonResponse({ error: 'TV Show ID and season number are required.' }, 400);
           }
           if (!isSafeMediaUrl(poster_url)) {
             return jsonResponse({ error: 'Invalid season poster URL' }, 400);
+          }
+          if (
+            !isSafeExternalUrl(all_episodes_watch_url) ||
+            !isSafeExternalUrl(all_episodes_external_url) ||
+            !isSafeExternalUrl(download_link)
+          ) {
+            return jsonResponse({ error: 'Invalid All Episodes URL (must be http/https)' }, 400);
           }
 
           const sNum = Math.max(1, parseInt(season_number, 10) || 1);
@@ -2080,9 +2123,10 @@ export default {
           await dbOrRes
             .prepare(
               `INSERT INTO seasons (
-                id, tv_show_id, season_number, title, overview, poster_url, release_date,
+                id, tv_show_id, season_number, title, overview, poster_url,
+                all_episodes_watch_url, all_episodes_external_url, download_link, release_date,
                 episode_count, display_order, is_published, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
             )
             .bind(
               id,
@@ -2090,7 +2134,10 @@ export default {
               sNum,
               String(title || `Season ${sNum}`).trim(),
               String(overview || '').trim(),
-              String(poster_url || '').trim(),
+              normalizeMediaUrl(poster_url),
+              String(all_episodes_watch_url || '').trim(),
+              String(all_episodes_external_url || '').trim(),
+              String(download_link || '').trim(),
               String(release_date || '').trim(),
               0,
               sNum,
@@ -2116,6 +2163,13 @@ export default {
             const season = await dbOrRes.prepare('SELECT tv_show_id FROM seasons WHERE id = ?').bind(id).first<{ tv_show_id: string }>();
             if (!season) return jsonResponse({ error: 'Season not found' }, 404);
             if (!isSafeMediaUrl(body?.poster_url)) return jsonResponse({ error: 'Invalid season poster URL' }, 400);
+            if (
+              !isSafeExternalUrl(body?.all_episodes_watch_url) ||
+              !isSafeExternalUrl(body?.all_episodes_external_url) ||
+              !isSafeExternalUrl(body?.download_link)
+            ) {
+              return jsonResponse({ error: 'Invalid All Episodes URL (must be http/https)' }, 400);
+            }
 
             const sNum = Math.max(1, parseInt(body.season_number, 10) || 1);
             const dup = await dbOrRes
@@ -2128,7 +2182,8 @@ export default {
             await dbOrRes
               .prepare(
                 `UPDATE seasons SET
-                  season_number = ?, title = ?, overview = ?, poster_url = ?, release_date = ?,
+                  season_number = ?, title = ?, overview = ?, poster_url = ?,
+                  all_episodes_watch_url = ?, all_episodes_external_url = ?, download_link = ?, release_date = ?,
                   display_order = ?, is_published = ?, updated_at = ?
                 WHERE id = ?`
               )
@@ -2137,6 +2192,9 @@ export default {
                 String(body.title || `Season ${sNum}`).trim(),
                 String(body.overview || '').trim(),
                 normalizeMediaUrl(body.poster_url),
+                String(body.all_episodes_watch_url || '').trim(),
+                String(body.all_episodes_external_url || '').trim(),
+                String(body.download_link || '').trim(),
                 String(body.release_date || '').trim(),
                 parseInt(body.display_order, 10) || sNum,
                 body.is_published ? 1 : 0,

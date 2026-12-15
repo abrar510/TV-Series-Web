@@ -1437,7 +1437,18 @@ router.get('/admin/series/:showId/seasons', requireAdmin, handleAdminShowSeasons
 router.post('/admin/seasons', requireAdmin, async (req: Request, res: Response) => {
   try {
     const db = await getDatabase();
-    const { tv_show_id, season_number, title, overview, poster_url, release_date, is_published } = req.body || {};
+    const {
+      tv_show_id,
+      season_number,
+      title,
+      overview,
+      poster_url,
+      all_episodes_watch_url,
+      all_episodes_external_url,
+      download_link,
+      release_date,
+      is_published,
+    } = req.body || {};
 
     if (!tv_show_id || !season_number) {
       res.status(400).json({ error: 'TV Show ID and season number are required.' });
@@ -1446,6 +1457,14 @@ router.post('/admin/seasons', requireAdmin, async (req: Request, res: Response) 
 
     if (!isSafeMediaUrl(poster_url)) {
       res.status(400).json({ error: 'Invalid season poster URL' });
+      return;
+    }
+    if (
+      !isSafeExternalUrl(all_episodes_watch_url) ||
+      !isSafeExternalUrl(all_episodes_external_url) ||
+      !isSafeExternalUrl(download_link)
+    ) {
+      res.status(400).json({ error: 'Invalid All Episodes URL (must be http/https)' });
       return;
     }
 
@@ -1466,9 +1485,10 @@ router.post('/admin/seasons', requireAdmin, async (req: Request, res: Response) 
     execute(
       db,
       `INSERT INTO seasons (
-        id, tv_show_id, season_number, title, overview, poster_url, release_date,
+        id, tv_show_id, season_number, title, overview, poster_url,
+        all_episodes_watch_url, all_episodes_external_url, download_link, release_date,
         episode_count, display_order, is_published, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         tv_show_id,
@@ -1476,6 +1496,9 @@ router.post('/admin/seasons', requireAdmin, async (req: Request, res: Response) 
         String(title || `Season ${sNum}`).trim(),
         String(overview || '').trim(),
         normalizeMediaUrl(poster_url),
+        String(all_episodes_watch_url || '').trim(),
+        String(all_episodes_external_url || '').trim(),
+        String(download_link || '').trim(),
         String(release_date || '').trim(),
         0,
         sNum,
@@ -1501,7 +1524,18 @@ router.put('/admin/seasons/:id', requireAdmin, async (req: Request, res: Respons
   try {
     const db = await getDatabase();
     const id = req.params.id;
-    const { season_number, title, overview, poster_url, release_date, is_published, display_order } = req.body || {};
+    const {
+      season_number,
+      title,
+      overview,
+      poster_url,
+      all_episodes_watch_url,
+      all_episodes_external_url,
+      download_link,
+      release_date,
+      is_published,
+      display_order,
+    } = req.body || {};
 
     const season = queryOne<{ tv_show_id: string }>(db, 'SELECT tv_show_id FROM seasons WHERE id = ?', [id]);
     if (!season) {
@@ -1511,6 +1545,14 @@ router.put('/admin/seasons/:id', requireAdmin, async (req: Request, res: Respons
 
     if (!isSafeMediaUrl(poster_url)) {
       res.status(400).json({ error: 'Invalid season poster URL' });
+      return;
+    }
+    if (
+      !isSafeExternalUrl(all_episodes_watch_url) ||
+      !isSafeExternalUrl(all_episodes_external_url) ||
+      !isSafeExternalUrl(download_link)
+    ) {
+      res.status(400).json({ error: 'Invalid All Episodes URL (must be http/https)' });
       return;
     }
 
@@ -1529,7 +1571,8 @@ router.put('/admin/seasons/:id', requireAdmin, async (req: Request, res: Respons
     execute(
       db,
       `UPDATE seasons SET
-        season_number = ?, title = ?, overview = ?, poster_url = ?, release_date = ?,
+        season_number = ?, title = ?, overview = ?, poster_url = ?,
+        all_episodes_watch_url = ?, all_episodes_external_url = ?, download_link = ?, release_date = ?,
         display_order = ?, is_published = ?, updated_at = ?
       WHERE id = ?`,
       [
@@ -1537,6 +1580,9 @@ router.put('/admin/seasons/:id', requireAdmin, async (req: Request, res: Respons
         String(title || `Season ${sNum}`).trim(),
         String(overview || '').trim(),
         normalizeMediaUrl(poster_url),
+        String(all_episodes_watch_url || '').trim(),
+        String(all_episodes_external_url || '').trim(),
+        String(download_link || '').trim(),
         String(release_date || '').trim(),
         parseInt(display_order, 10) || sNum,
         is_published ? 1 : 0,

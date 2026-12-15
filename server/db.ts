@@ -82,6 +82,17 @@ function applyAdditiveMigrations(db: SqlJsDatabase): void {
     db.run('ALTER TABLE admin_sessions ADD COLUMN csrf_token TEXT;');
   }
 
+  const seasonCols = getTableColumns(db, 'seasons');
+  if (!seasonCols.has('all_episodes_watch_url')) {
+    db.run('ALTER TABLE seasons ADD COLUMN all_episodes_watch_url TEXT;');
+  }
+  if (!seasonCols.has('all_episodes_external_url')) {
+    db.run('ALTER TABLE seasons ADD COLUMN all_episodes_external_url TEXT;');
+  }
+  if (!seasonCols.has('download_link')) {
+    db.run('ALTER TABLE seasons ADD COLUMN download_link TEXT;');
+  }
+
   db.run(`
     CREATE TABLE IF NOT EXISTS media_assets (
       id TEXT PRIMARY KEY,

@@ -37,6 +37,9 @@ export const AdminSeasonsEpisodes: React.FC = () => {
     season_number: 1,
     title: '',
     overview: '',
+    all_episodes_watch_url: '',
+    all_episodes_external_url: '',
+    download_link: '',
     release_date: '',
     is_published: true,
   });
@@ -152,6 +155,9 @@ export const AdminSeasonsEpisodes: React.FC = () => {
       season_number: nextNum,
       title: `Season ${nextNum}`,
       overview: '',
+      all_episodes_watch_url: '',
+      all_episodes_external_url: '',
+      download_link: '',
       release_date: '',
       is_published: true,
     });
@@ -165,6 +171,9 @@ export const AdminSeasonsEpisodes: React.FC = () => {
       season_number: s.season_number,
       title: s.title,
       overview: s.overview || '',
+      all_episodes_watch_url: s.all_episodes_watch_url || '',
+      all_episodes_external_url: s.all_episodes_external_url || '',
+      download_link: s.download_link || '',
       release_date: s.release_date || '',
       is_published: Boolean(s.is_published),
     });
@@ -564,21 +573,33 @@ export const AdminSeasonsEpisodes: React.FC = () => {
 
           {/* Right Column: Episodes in Selected Season */}
           <div className="lg:col-span-2 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
                 <PlaySquare className="w-4 h-4 text-rose-500" />
                 <span>Episodes {currentSeason ? `for ${currentSeason.title}` : ''}</span>
               </h3>
 
               {selectedSeasonId && (
-                <button
-                  type="button"
-                  onClick={handleOpenAddEpisode}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors cursor-pointer shadow-sm"
-                >
-                  <PlusCircle className="w-3.5 h-3.5" />
-                  <span>Add Episode</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  {currentSeason && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditSeason(currentSeason)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-neutral-200 border border-neutral-800 text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      <Edit2 className="w-3.5 h-3.5 text-rose-500" />
+                      <span>All Episodes Links</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleOpenAddEpisode}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors cursor-pointer shadow-sm"
+                  >
+                    <PlusCircle className="w-3.5 h-3.5" />
+                    <span>Add Episode</span>
+                  </button>
+                </div>
               )}
             </div>
 
@@ -767,6 +788,57 @@ export const AdminSeasonsEpisodes: React.FC = () => {
                   placeholder="Arc summary or storyline overview..."
                   className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-500"
                 />
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-neutral-950/70 border border-neutral-800 space-y-3">
+                <span className="block text-xs font-semibold text-neutral-200">
+                  All Episodes Row Links (Optional)
+                </span>
+
+                <div>
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    All Episodes Watch URL
+                  </label>
+                  <input
+                    type="url"
+                    value={seasonForm.all_episodes_watch_url}
+                    onChange={(e) =>
+                      setSeasonForm({ ...seasonForm, all_episodes_watch_url: e.target.value })
+                    }
+                    placeholder="https://... (playlist, embed, or full collection watch URL)"
+                    className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500 font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    All Episodes External Stream URL
+                  </label>
+                  <input
+                    type="url"
+                    value={seasonForm.all_episodes_external_url}
+                    onChange={(e) =>
+                      setSeasonForm({ ...seasonForm, all_episodes_external_url: e.target.value })
+                    }
+                    placeholder="https://... (external streaming collection link)"
+                    className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500 font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-neutral-300 mb-1">
+                    All Episodes Download URL
+                  </label>
+                  <input
+                    type="url"
+                    value={seasonForm.download_link}
+                    onChange={(e) =>
+                      setSeasonForm({ ...seasonForm, download_link: e.target.value })
+                    }
+                    placeholder="https://... (ZIP / Drive folder / full collection download link)"
+                    className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500 font-mono"
+                  />
+                </div>
               </div>
 
               <label className="flex items-center gap-2 text-xs text-neutral-300 cursor-pointer">
