@@ -38,6 +38,7 @@ export const AdminSeasonsEpisodes: React.FC = () => {
     title: '',
     overview: '',
     all_episodes_count: '',
+    all_episodes_resolution: '',
     all_episodes_language: '',
     all_episodes_watch_url: '',
     all_episodes_external_url: '',
@@ -158,6 +159,7 @@ export const AdminSeasonsEpisodes: React.FC = () => {
       title: `Season ${nextNum}`,
       overview: '',
       all_episodes_count: '',
+      all_episodes_resolution: '',
       all_episodes_language: '',
       all_episodes_watch_url: '',
       all_episodes_external_url: '',
@@ -176,6 +178,7 @@ export const AdminSeasonsEpisodes: React.FC = () => {
       title: s.title,
       overview: s.overview || '',
       all_episodes_count: s.all_episodes_count || '',
+      all_episodes_resolution: s.all_episodes_resolution || '',
       all_episodes_language: s.all_episodes_language || '',
       all_episodes_watch_url: s.all_episodes_watch_url || '',
       all_episodes_external_url: s.all_episodes_external_url || '',
@@ -801,10 +804,10 @@ export const AdminSeasonsEpisodes: React.FC = () => {
                   All Episodes Row Settings (Optional)
                 </span>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-neutral-300 mb-1">
-                      All Episodes Count
+                      Episode Count
                     </label>
                     <input
                       type="text"
@@ -812,14 +815,29 @@ export const AdminSeasonsEpisodes: React.FC = () => {
                       onChange={(e) =>
                         setSeasonForm({ ...seasonForm, all_episodes_count: e.target.value })
                       }
-                      placeholder="e.g. 5 Episodes, 20 Episodes"
+                      placeholder="e.g. 5 Episodes"
                       className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500"
                     />
                   </div>
 
                   <div>
                     <label className="block text-xs font-medium text-neutral-300 mb-1">
-                      All Episodes Language
+                      Resolution
+                    </label>
+                    <input
+                      type="text"
+                      value={seasonForm.all_episodes_resolution}
+                      onChange={(e) =>
+                        setSeasonForm({ ...seasonForm, all_episodes_resolution: e.target.value })
+                      }
+                      placeholder="e.g. 1080p, 720p"
+                      className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500 font-mono"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-300 mb-1">
+                      Language
                     </label>
                     <input
                       type="text"
@@ -827,7 +845,7 @@ export const AdminSeasonsEpisodes: React.FC = () => {
                       onChange={(e) =>
                         setSeasonForm({ ...seasonForm, all_episodes_language: e.target.value })
                       }
-                      placeholder="e.g. Hindi, Dual Audio, English + Hindi"
+                      placeholder="e.g. Hindi, Dual Audio"
                       className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500"
                     />
                   </div>

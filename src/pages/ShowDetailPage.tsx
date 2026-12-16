@@ -165,6 +165,7 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
       ? `${rawAllEpisodesCount} ${rawAllEpisodesCount === '1' ? 'Episode' : 'Episodes'}`
       : rawAllEpisodesCount
     : `${activeEpisodes.length} ${activeEpisodes.length === 1 ? 'Episode' : 'Episodes'}`;
+  const allEpisodesResolutionLabel = (activeSeason?.all_episodes_resolution || '').trim();
   const allEpisodesLanguageLabel =
     (activeSeason?.all_episodes_language || '').trim() || show.language || '';
   const hasAllEpisodesWatch = isSafeHttpUrl(allEpisodesWatchUrl);
@@ -175,6 +176,7 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
     hasAllEpisodesExternal ||
     hasAllEpisodesDownload ||
     Boolean(rawAllEpisodesCount) ||
+    Boolean(allEpisodesResolutionLabel) ||
     Boolean((activeSeason?.all_episodes_language || '').trim());
 
   const openAllEpisodesPlayer = () => {
@@ -476,6 +478,11 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
                     <span className="text-[11px] font-mono text-neutral-500">
                       {allEpisodesCountLabel}
                     </span>
+                    {allEpisodesResolutionLabel && (
+                      <span className="text-[11px] font-mono text-neutral-400">
+                        · {allEpisodesResolutionLabel}
+                      </span>
+                    )}
                     {allEpisodesLanguageLabel && (
                       <span className="text-[11px] text-neutral-400">
                         · {allEpisodesLanguageLabel}

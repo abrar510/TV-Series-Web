@@ -1444,6 +1444,7 @@ router.post('/admin/seasons', requireAdmin, async (req: Request, res: Response) 
       overview,
       poster_url,
       all_episodes_count,
+      all_episodes_resolution,
       all_episodes_language,
       all_episodes_watch_url,
       all_episodes_external_url,
@@ -1488,9 +1489,9 @@ router.post('/admin/seasons', requireAdmin, async (req: Request, res: Response) 
       db,
       `INSERT INTO seasons (
         id, tv_show_id, season_number, title, overview, poster_url,
-        all_episodes_count, all_episodes_language, all_episodes_watch_url, all_episodes_external_url, download_link, release_date,
+        all_episodes_count, all_episodes_resolution, all_episodes_language, all_episodes_watch_url, all_episodes_external_url, download_link, release_date,
         episode_count, display_order, is_published, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         tv_show_id,
@@ -1499,6 +1500,7 @@ router.post('/admin/seasons', requireAdmin, async (req: Request, res: Response) 
         String(overview || '').trim(),
         normalizeMediaUrl(poster_url),
         String(all_episodes_count ?? '').trim().slice(0, 80),
+        String(all_episodes_resolution ?? '').trim().slice(0, 60),
         String(all_episodes_language ?? '').trim().slice(0, 80),
         String(all_episodes_watch_url || '').trim(),
         String(all_episodes_external_url || '').trim(),
@@ -1534,6 +1536,7 @@ router.put('/admin/seasons/:id', requireAdmin, async (req: Request, res: Respons
       overview,
       poster_url,
       all_episodes_count,
+      all_episodes_resolution,
       all_episodes_language,
       all_episodes_watch_url,
       all_episodes_external_url,
@@ -1578,7 +1581,7 @@ router.put('/admin/seasons/:id', requireAdmin, async (req: Request, res: Respons
       db,
       `UPDATE seasons SET
         season_number = ?, title = ?, overview = ?, poster_url = ?,
-        all_episodes_count = ?, all_episodes_language = ?, all_episodes_watch_url = ?, all_episodes_external_url = ?, download_link = ?, release_date = ?,
+        all_episodes_count = ?, all_episodes_resolution = ?, all_episodes_language = ?, all_episodes_watch_url = ?, all_episodes_external_url = ?, download_link = ?, release_date = ?,
         display_order = ?, is_published = ?, updated_at = ?
       WHERE id = ?`,
       [
@@ -1587,6 +1590,7 @@ router.put('/admin/seasons/:id', requireAdmin, async (req: Request, res: Respons
         String(overview || '').trim(),
         normalizeMediaUrl(poster_url),
         String(all_episodes_count ?? '').trim().slice(0, 80),
+        String(all_episodes_resolution ?? '').trim().slice(0, 60),
         String(all_episodes_language ?? '').trim().slice(0, 80),
         String(all_episodes_watch_url || '').trim(),
         String(all_episodes_external_url || '').trim(),

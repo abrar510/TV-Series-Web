@@ -86,6 +86,9 @@ function applyAdditiveMigrations(db: SqlJsDatabase): void {
   if (!seasonCols.has('all_episodes_count')) {
     db.run('ALTER TABLE seasons ADD COLUMN all_episodes_count TEXT;');
   }
+  if (!seasonCols.has('all_episodes_resolution')) {
+    db.run('ALTER TABLE seasons ADD COLUMN all_episodes_resolution TEXT;');
+  }
   if (!seasonCols.has('all_episodes_language')) {
     db.run('ALTER TABLE seasons ADD COLUMN all_episodes_language TEXT;');
   }
