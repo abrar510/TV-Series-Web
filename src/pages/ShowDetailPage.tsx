@@ -159,10 +159,23 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
   const allEpisodesWatchUrl = activeSeason?.all_episodes_watch_url;
   const allEpisodesExternalUrl = activeSeason?.all_episodes_external_url;
   const allEpisodesDownloadUrl = activeSeason?.download_link;
+  const rawAllEpisodesCount = (activeSeason?.all_episodes_count || '').trim();
+  const allEpisodesCountLabel = rawAllEpisodesCount
+    ? /^\d+$/.test(rawAllEpisodesCount)
+      ? `${rawAllEpisodesCount} ${rawAllEpisodesCount === '1' ? 'Episode' : 'Episodes'}`
+      : rawAllEpisodesCount
+    : `${activeEpisodes.length} ${activeEpisodes.length === 1 ? 'Episode' : 'Episodes'}`;
+  const allEpisodesLanguageLabel =
+    (activeSeason?.all_episodes_language || '').trim() || show.language || '';
   const hasAllEpisodesWatch = isSafeHttpUrl(allEpisodesWatchUrl);
   const hasAllEpisodesExternal = isSafeHttpUrl(allEpisodesExternalUrl);
   const hasAllEpisodesDownload = isSafeHttpUrl(allEpisodesDownloadUrl);
-  const hasAnyAllEpisodesLink = hasAllEpisodesWatch || hasAllEpisodesExternal || hasAllEpisodesDownload;
+  const hasAnyAllEpisodesLink =
+    hasAllEpisodesWatch ||
+    hasAllEpisodesExternal ||
+    hasAllEpisodesDownload ||
+    Boolean(rawAllEpisodesCount) ||
+    Boolean((activeSeason?.all_episodes_language || '').trim());
 
   const openAllEpisodesPlayer = () => {
     if (!show || !allEpisodesWatchUrl || !isSafeHttpUrl(allEpisodesWatchUrl)) return;
@@ -461,11 +474,11 @@ export const ShowDetailPage: React.FC<ShowDetailPageProps> = ({ slug, onNavigate
                       All Episodes
                     </h4>
                     <span className="text-[11px] font-mono text-neutral-500">
-                      {activeEpisodes.length} {activeEpisodes.length === 1 ? 'Episode' : 'Episodes'}
+                      {allEpisodesCountLabel}
                     </span>
-                    {show.language && (
+                    {allEpisodesLanguageLabel && (
                       <span className="text-[11px] text-neutral-400">
-                        · {show.language}
+                        · {allEpisodesLanguageLabel}
                       </span>
                     )}
                   </div>

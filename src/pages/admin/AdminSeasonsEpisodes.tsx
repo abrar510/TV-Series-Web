@@ -37,6 +37,8 @@ export const AdminSeasonsEpisodes: React.FC = () => {
     season_number: 1,
     title: '',
     overview: '',
+    all_episodes_count: '',
+    all_episodes_language: '',
     all_episodes_watch_url: '',
     all_episodes_external_url: '',
     download_link: '',
@@ -155,6 +157,8 @@ export const AdminSeasonsEpisodes: React.FC = () => {
       season_number: nextNum,
       title: `Season ${nextNum}`,
       overview: '',
+      all_episodes_count: '',
+      all_episodes_language: '',
       all_episodes_watch_url: '',
       all_episodes_external_url: '',
       download_link: '',
@@ -171,6 +175,8 @@ export const AdminSeasonsEpisodes: React.FC = () => {
       season_number: s.season_number,
       title: s.title,
       overview: s.overview || '',
+      all_episodes_count: s.all_episodes_count || '',
+      all_episodes_language: s.all_episodes_language || '',
       all_episodes_watch_url: s.all_episodes_watch_url || '',
       all_episodes_external_url: s.all_episodes_external_url || '',
       download_link: s.download_link || '',
@@ -716,7 +722,7 @@ export const AdminSeasonsEpisodes: React.FC = () => {
       {/* Season Modal */}
       {showSeasonModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="w-full max-w-md bg-neutral-900 border border-neutral-800 rounded-2xl p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-md bg-neutral-900 border border-neutral-800 rounded-2xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
             <h3 className="text-base font-bold text-white">
               {editingSeason ? 'Edit Season' : 'Create New Season'}
             </h3>
@@ -792,8 +798,40 @@ export const AdminSeasonsEpisodes: React.FC = () => {
 
               <div className="p-3.5 rounded-xl bg-neutral-950/70 border border-neutral-800 space-y-3">
                 <span className="block text-xs font-semibold text-neutral-200">
-                  All Episodes Row Links (Optional)
+                  All Episodes Row Settings (Optional)
                 </span>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-300 mb-1">
+                      All Episodes Count
+                    </label>
+                    <input
+                      type="text"
+                      value={seasonForm.all_episodes_count}
+                      onChange={(e) =>
+                        setSeasonForm({ ...seasonForm, all_episodes_count: e.target.value })
+                      }
+                      placeholder="e.g. 5 Episodes, 20 Episodes"
+                      className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-300 mb-1">
+                      All Episodes Language
+                    </label>
+                    <input
+                      type="text"
+                      value={seasonForm.all_episodes_language}
+                      onChange={(e) =>
+                        setSeasonForm({ ...seasonForm, all_episodes_language: e.target.value })
+                      }
+                      placeholder="e.g. Hindi, Dual Audio, English + Hindi"
+                      className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500"
+                    />
+                  </div>
+                </div>
 
                 <div>
                   <label className="block text-xs font-medium text-neutral-300 mb-1">

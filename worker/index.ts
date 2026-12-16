@@ -646,6 +646,8 @@ async function ensureD1Schema(db: D1Database): Promise<void> {
           title TEXT,
           overview TEXT,
           poster_url TEXT,
+          all_episodes_count TEXT,
+          all_episodes_language TEXT,
           all_episodes_watch_url TEXT,
           all_episodes_external_url TEXT,
           download_link TEXT,
@@ -743,6 +745,12 @@ async function ensureD1Schema(db: D1Database): Promise<void> {
     }
     if (!sessCols.has('csrf_token')) {
       alterStatements.push('ALTER TABLE admin_sessions ADD COLUMN csrf_token TEXT');
+    }
+    if (!seasonCols.has('all_episodes_count')) {
+      alterStatements.push('ALTER TABLE seasons ADD COLUMN all_episodes_count TEXT');
+    }
+    if (!seasonCols.has('all_episodes_language')) {
+      alterStatements.push('ALTER TABLE seasons ADD COLUMN all_episodes_language TEXT');
     }
     if (!seasonCols.has('all_episodes_watch_url')) {
       alterStatements.push('ALTER TABLE seasons ADD COLUMN all_episodes_watch_url TEXT');
@@ -1477,12 +1485,13 @@ export default {
             .prepare(
               `INSERT INTO seasons (
                 id, tv_show_id, season_number, title, overview, poster_url,
-                all_episodes_watch_url, all_episodes_external_url, download_link, release_date,
+                all_episodes_count, all_episodes_language, all_episodes_watch_url, all_episodes_external_url, download_link, release_date,
                 episode_count, display_order, is_published, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
               ON CONFLICT(id) DO UPDATE SET
                 season_number = excluded.season_number, title = excluded.title, overview = excluded.overview,
-                poster_url = excluded.poster_url, all_episodes_watch_url = excluded.all_episodes_watch_url,
+                poster_url = excluded.poster_url, all_episodes_count = excluded.all_episodes_count,
+                all_episodes_language = excluded.all_episodes_language, all_episodes_watch_url = excluded.all_episodes_watch_url,
                 all_episodes_external_url = excluded.all_episodes_external_url, download_link = excluded.download_link,
                 release_date = excluded.release_date, display_order = excluded.display_order,
                 is_published = excluded.is_published, updated_at = excluded.updated_at`
@@ -1494,6 +1503,8 @@ export default {
               String(sea.title || `Season ${sNum}`).trim(),
               String(sea.overview || '').trim(),
               normalizeMediaUrl(sea.poster_url),
+              String(sea.all_episodes_count ?? '').trim().slice(0, 80),
+              String(sea.all_episodes_language ?? '').trim().slice(0, 80),
               String(sea.all_episodes_watch_url || '').trim(),
               String(sea.all_episodes_external_url || '').trim(),
               String(sea.download_link || '').trim(),
@@ -2089,6 +2100,8 @@ export default {
             title,
             overview,
             poster_url,
+            all_episodes_count,
+            all_episodes_language,
             all_episodes_watch_url,
             all_episodes_external_url,
             download_link,
@@ -2124,9 +2137,9 @@ export default {
             .prepare(
               `INSERT INTO seasons (
                 id, tv_show_id, season_number, title, overview, poster_url,
-                all_episodes_watch_url, all_episodes_external_url, download_link, release_date,
+                all_episodes_count, all_episodes_language, all_episodes_watch_url, all_episodes_external_url, download_link, release_date,
                 episode_count, display_order, is_published, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
             )
             .bind(
               id,
@@ -2135,6 +2148,8 @@ export default {
               String(title || `Season ${sNum}`).trim(),
               String(overview || '').trim(),
               normalizeMediaUrl(poster_url),
+              String(all_episodes_count ?? '').trim().slice(0, 80),
+              String(all_episodes_language ?? '').trim().slice(0, 80),
               String(all_episodes_watch_url || '').trim(),
               String(all_episodes_external_url || '').trim(),
               String(download_link || '').trim(),
@@ -2183,7 +2198,7 @@ export default {
               .prepare(
                 `UPDATE seasons SET
                   season_number = ?, title = ?, overview = ?, poster_url = ?,
-                  all_episodes_watch_url = ?, all_episodes_external_url = ?, download_link = ?, release_date = ?,
+                  all_episodes_count = ?, all_episodes_language = ?, all_episodes_watch_url = ?, all_episodes_external_url = ?, download_link = ?, release_date = ?,
                   display_order = ?, is_published = ?, updated_at = ?
                 WHERE id = ?`
               )
@@ -2192,6 +2207,8 @@ export default {
                 String(body.title || `Season ${sNum}`).trim(),
                 String(body.overview || '').trim(),
                 normalizeMediaUrl(body.poster_url),
+                String(body.all_episodes_count ?? '').trim().slice(0, 80),
+                String(body.all_episodes_language ?? '').trim().slice(0, 80),
                 String(body.all_episodes_watch_url || '').trim(),
                 String(body.all_episodes_external_url || '').trim(),
                 String(body.download_link || '').trim(),
